@@ -1,6 +1,13 @@
 @prefix :    <https://ditto.ing.unimore.it/toothfairy/ontology#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
 @prefix sh:  <http://www.w3.org/ns/shacl#> .
 @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+# The ":" prefix for the SPARQL constraints below (sh:prefixes).
+<https://ditto.ing.unimore.it/toothfairy/ontology> sh:declare [
+    sh:prefix "" ;
+    sh:namespace "https://ditto.ing.unimore.it/toothfairy/ontology#"^^xsd:anyURI ;
+] .
 
 # --- Metadata ------------------------------------------------------------------
 # Values are space-separated number strings (see ontology.ttl). Every property is
@@ -46,17 +53,207 @@
         sh:message "filename: text reports and segmentation masks need exactly one non-empty file name." ;
     ] .
 
+# --- Findings ------------------------------------------------------------------
+
+:FindingShape a sh:NodeShape ;
+    sh:targetClass :Finding ;
+    sh:property [
+        sh:path :fromSource ;
+        sh:minCount 1 ;
+        sh:message "fromSource: a finding needs at least one source." ;
+    ] , [
+        sh:path :aboutStructure ;
+        sh:minCount 1 ;
+        sh:message "aboutStructure: a finding is about at least one anatomical structure." ;
+    ] , [
+        sh:path :boundingBox ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:pattern "^[0-9]+( [0-9]+){5}$" ;
+        sh:message "boundingBox: at most one string of 6 voxel indices \"imin jmin kmin imax jmax kmax\", e.g. \"120 98 40 150 130 95\"." ;
+    ] , [
+        sh:path :centroid ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:pattern "^[0-9]*[.]?[0-9]+( [0-9]*[.]?[0-9]+){2}$" ;
+        sh:message "centroid: at most one string of 3 non-negative voxel coordinates \"i j k\", e.g. \"135.2 113.9 67.5\"." ;
+    ] , [
+        sh:path :volume ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:decimal ;
+        sh:minExclusive 0 ;
+        sh:message "volume: at most one positive decimal, in mm³, e.g. 412.83." ;
+    ] .
+
+# Geometry describes one segment of one mask.
+:SegmentedStructureShape a sh:NodeShape ;
+    sh:targetClass :SegmentedStructure ;
+    sh:property [
+        sh:path :fromSource ;
+        sh:maxCount 1 ;
+        sh:class :SegmentationMask ;
+        sh:message "fromSource: a segmented structure comes from exactly one segmentation mask." ;
+    ] .
+
+# Under RDFS inference rdfs:domain makes any subject of :aboutImplant a :Crown, so
+# sh:class alone would pass a bridge: rule out the other restorations explicitly.
+:AboutImplantShape a sh:NodeShape ;
+    sh:targetSubjectsOf :aboutImplant ;
+    sh:class :Crown ;
+    sh:not [ sh:or ( [ sh:class :Bridge ] [ sh:class :Implant ] ) ] ;
+    sh:message "aboutImplant: only a crown sits on an implant." .
+
 # --- Anatomical structures -----------------------------------------------------
-# Optional: a structure found only in a text report has no mask label. 0 is background.
+# A structure is exactly one concrete class, belongs to exactly one patient and has
+# exactly one position. A new subclass of :AnatomicalStructure must be added to the
+# sh:in list below, or its individuals are rejected.
 
 :AnatomicalStructureShape a sh:NodeShape ;
     sh:targetClass :AnatomicalStructure ;
+    sh:property [
+        sh:path rdf:type ;
+        sh:qualifiedValueShape [
+            sh:in ( :Tooth :Pulp :IncisiveCanal :LingualCanal :MaxillarySinus :AlveolarCanal :Jawbone ) ;
+        ] ;
+        sh:qualifiedMinCount 1 ;
+        sh:qualifiedMaxCount 1 ;
+        sh:message "rdf:type: a structure is exactly one of Tooth, Pulp, IncisiveCanal, LingualCanal, MaxillarySinus, AlveolarCanal, Jawbone." ;
+    ] , [
+        sh:path [ sh:inversePath :hasStructure ] ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:message "hasStructure: a structure belongs to exactly one patient." ;
+    ] , [
+        sh:path :hasPosition ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:message "hasPosition: a structure has exactly one position." ;
+    ] .
+
+# Optional: a structure or restoration found only in a text report has no mask label.
+# 0 is background. Label values are dataset-specific (ToothFairy3: tooth 36 is 36, its
+# pulp 136, a crown 9), so they are not checked against class or position.
+:SegmentationLabelShape a sh:NodeShape ;
+    sh:targetSubjectsOf :segmentationLabel ;
+    sh:or ( [ sh:class :AnatomicalStructure ] [ sh:class :Restoration ] ) ;
+    sh:message "segmentationLabel: only anatomical structures and restorations have a mask label." ;
     sh:property [
         sh:path :segmentationLabel ;
         sh:maxCount 1 ;
         sh:datatype xsd:integer ;
         sh:minInclusive 1 ;
-        sh:message "segmentationLabel: at most one positive integer, the structure's voxel value in its mask, e.g. 36." ;
+        sh:message "segmentationLabel: at most one positive integer, the voxel value in its mask, e.g. 36." ;
+    ] .
+
+# Which position each class has, and where in the mouth it can be.
+:ToothShape a sh:NodeShape ;
+    sh:targetClass :Tooth , :Pulp ;
+    sh:property [
+        sh:path :hasPosition ;
+        sh:class :ToothPosition ;
+        sh:message "hasPosition: a tooth or pulp has a ToothPosition." ;
+    ] .
+
+:MaxillarySinusShape a sh:NodeShape ;
+    sh:targetClass :MaxillarySinus ;
+    sh:property [
+        sh:path :hasPosition ;
+        sh:class :SidePosition ;
+        sh:message "hasPosition: a maxillary sinus has a SidePosition." ;
+    ] , [
+        sh:path ( :hasPosition :jaw ) ;
+        sh:in ( "upper" ) ;
+        sh:message "jaw: a maxillary sinus is in the upper jaw." ;
+    ] , [
+        sh:path ( :hasPosition :side ) ;
+        sh:in ( "left" "right" ) ;
+        sh:message "side: a maxillary sinus is \"left\" or \"right\"." ;
+    ] .
+
+:MandibularCanalShape a sh:NodeShape ;
+    sh:targetClass :AlveolarCanal , :IncisiveCanal ;
+    sh:property [
+        sh:path :hasPosition ;
+        sh:class :SidePosition ;
+        sh:message "hasPosition: an alveolar or incisive canal has a SidePosition." ;
+    ] , [
+        sh:path ( :hasPosition :jaw ) ;
+        sh:in ( "lower" ) ;
+        sh:message "jaw: alveolar and incisive canals are in the lower jaw." ;
+    ] , [
+        sh:path ( :hasPosition :side ) ;
+        sh:in ( "left" "right" ) ;
+        sh:message "side: alveolar and incisive canals are \"left\" or \"right\"." ;
+    ] .
+
+:LingualCanalShape a sh:NodeShape ;
+    sh:targetClass :LingualCanal ;
+    sh:property [
+        sh:path :hasPosition ;
+        sh:class :SidePosition ;
+        sh:message "hasPosition: a lingual canal has a SidePosition." ;
+    ] , [
+        sh:path ( :hasPosition :jaw ) ;
+        sh:in ( "lower" ) ;
+        sh:message "jaw: a lingual canal is in the lower jaw." ;
+    ] , [
+        sh:path ( :hasPosition :side ) ;
+        sh:in ( "midline" ) ;
+        sh:message "side: a lingual canal is on the \"midline\"." ;
+    ] .
+
+:JawboneShape a sh:NodeShape ;
+    sh:targetClass :Jawbone ;
+    sh:property [
+        sh:path :hasPosition ;
+        sh:class :JawPosition ;
+        sh:message "hasPosition: a jawbone has a JawPosition." ;
+    ] .
+
+# Per patient: one tooth and one pulp per FDI number, one sinus, alveolar canal and
+# incisive canal per side, one jawbone per jaw. Lingual canals are left out: a patient
+# can have more than one. Findings from different sources about tooth 36 attach to the
+# same tooth individual.
+:PatientShape a sh:NodeShape ;
+    sh:targetClass :Patient ;
+    sh:sparql [
+        sh:message "{?name} {?value} appears twice: a patient has one per FDI number, side or jaw." ;
+        sh:prefixes <https://ditto.ing.unimore.it/toothfairy/ontology> ;
+        sh:select """
+            SELECT DISTINCT $this ?name ?value WHERE {
+                $this :hasStructure ?a, ?b .
+                {
+                    ?a a ?class ; :hasPosition/:fdiNumber ?value .
+                    ?b a ?class ; :hasPosition/:fdiNumber ?value .
+                    FILTER (?class IN (:Tooth, :Pulp))
+                } UNION {
+                    ?a a ?class ; :hasPosition/:side ?value .
+                    ?b a ?class ; :hasPosition/:side ?value .
+                    FILTER (?class IN (:MaxillarySinus, :AlveolarCanal, :IncisiveCanal))
+                } UNION {
+                    ?a a ?class ; :hasPosition/:jaw ?value .
+                    ?b a ?class ; :hasPosition/:jaw ?value .
+                    FILTER (?class = :Jawbone)
+                }
+                FILTER (!sameTerm(?a, ?b))
+                BIND (STRAFTER(STR(?class), "#") AS ?name)
+            }""" ;
+    ] .
+
+# A pulp has the same position individual as its tooth (see :ToothPosition).
+:PulpShape a sh:NodeShape ;
+    sh:targetClass :Pulp ;
+    sh:sparql [
+        sh:message "A pulp needs a tooth of the same patient with the same :hasPosition." ;
+        sh:prefixes <https://ditto.ing.unimore.it/toothfairy/ontology> ;
+        sh:select """
+            SELECT $this WHERE {
+                FILTER NOT EXISTS {
+                    ?patient :hasStructure $this, ?tooth .
+                    ?tooth a :Tooth ; :hasPosition ?position .
+                    $this :hasPosition ?position .
+                }
+            }""" ;
     ] .
 
 # --- Positions -----------------------------------------------------------------
@@ -69,6 +266,12 @@
         sh:maxCount 1 ;
         sh:in ( "upper" "lower" ) ;
         sh:message "jaw: every position needs exactly one of \"upper\" or \"lower\"." ;
+    ] , [
+        sh:path rdf:type ;
+        sh:qualifiedValueShape [ sh:in ( :ToothPosition :SidePosition :JawPosition ) ] ;
+        sh:qualifiedMinCount 1 ;
+        sh:qualifiedMaxCount 1 ;
+        sh:message "rdf:type: a position is exactly one of ToothPosition, SidePosition, JawPosition." ;
     ] .
 
 :SidePositionShape a sh:NodeShape ;
@@ -95,4 +298,18 @@
         sh:path :side ;
         sh:in ( "left" "right" ) ;
         sh:message "side: a tooth is \"left\" or \"right\", never \"midline\"." ;
+    ] ;
+    # FDI quadrant (first digit) fixes side and jaw: 1/5 upper right, 2/6 upper left,
+    # 3/7 lower left, 4/8 lower right.
+    sh:sparql [
+        sh:message "fdiNumber {?fdi} is in the {?expJaw} {?expSide} quadrant, not {?jaw} {?side}." ;
+        sh:prefixes <https://ditto.ing.unimore.it/toothfairy/ontology> ;
+        sh:select """
+            SELECT $this ?fdi ?side ?jaw ?expSide ?expJaw WHERE {
+                $this :fdiNumber ?fdi ; :side ?side ; :jaw ?jaw .
+                BIND (SUBSTR(STR(?fdi), 1, 1) AS ?q)
+                BIND (IF(?q IN ("1", "4", "5", "8"), "right", "left") AS ?expSide)
+                BIND (IF(?q IN ("1", "2", "5", "6"), "upper", "lower") AS ?expJaw)
+                FILTER (?side != ?expSide || ?jaw != ?expJaw)
+            }""" ;
     ] .

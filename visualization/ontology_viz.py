@@ -53,20 +53,28 @@ def ontology_json(paths):
     local = lambda t: str(t).split("#")[-1].rsplit("/", 1)[-1] or str(t)
 
     header = set(g.subjects(RDF.type, OWL.Ontology))
-    described = {s for s in g.subjects() if not vocab(s) and not is_list(s) and s not in header}
+    described = {s for s in g.subjects() if not vocab(s) and not is_list(s) and s not in header
+                 and (s, SH.prefix, None) not in g}  # sh:declare entries are not terms
     undeclared = {o for o in g.objects() if isinstance(o, URIRef) and not vocab(o) and o not in described | header}
     terms = described | undeclared
 
     def name(t):
         if isinstance(t, URIRef):
             return local(t)
+        if is_list(t):  # sequence path
+            return "/".join(name(i) for i in g.items(t))
         if (t, SH.path, None) in g:
-            lo, hi = g.value(t, SH.minCount), g.value(t, SH.maxCount)
+            lo = g.value(t, SH.minCount) or g.value(t, SH.qualifiedMinCount)
+            hi = g.value(t, SH.maxCount) or g.value(t, SH.qualifiedMaxCount)
             return f"{name(g.value(t, SH.path))} [{lo or 0}..{'*' if hi is None else hi}]"
         if (t, SH.inversePath, None) in g:
             return "^" + name(g.value(t, SH.inversePath))
         if (t, OWL.onProperty, None) in g:
             return f"{name(g.value(t, OWL.onProperty))} restriction"
+        if (t, SH.select, None) in g:
+            return "SPARQL constraint"
+        if (t, SH["in"], None) in g:
+            return f"in ({len(list(g.items(g.value(t, SH['in']))))})"
         return "[]"
 
     def text(t):
@@ -85,6 +93,8 @@ def ontology_json(paths):
                 return k
         if (t, SH.path, None) in g:
             return "Property shape"
+        if (t, SH.select, None) in g:
+            return "SPARQL constraint"
         if any(not vocab(c) for c in types):
             return "Individual"
         return "Class" if (t, RDFS.subClassOf, None) in g else "Other"
@@ -110,6 +120,7 @@ def ontology_json(paths):
             "Individual": lambda: next((c for c in g.objects(t, RDF.type) if c in terms), None),
             "Node shape": lambda: g.value(t, SH.targetClass) or (t if (t, RDF.type, OWL.Class) in g else None),
             "Property shape": lambda: next(iter(g.subjects(SH.property, t)), None),
+            "SPARQL constraint": lambda: next(iter(g.subjects(SH.sparql, t)), None),
             "Restriction": lambda: next(iter(g.subjects(RDFS.subClassOf, t)), None),
         }.get(k, lambda: g.value(t, RDFS.domain) or g.value(t, RDFS.range))()
         if anchor not in terms or anchor in seen:

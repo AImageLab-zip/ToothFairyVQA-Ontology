@@ -31,7 +31,11 @@ SHAPES = """
 @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
 
 :ToothShape a sh:NodeShape ; sh:targetClass :Tooth ;
-    sh:property [ sh:path :fdi ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:integer ; sh:in (11 12) ] .
+    sh:property [ sh:path :fdi ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:integer ; sh:in (11 12) ] ;
+    sh:property [ sh:path ( :hasFinding :fdi ) ; sh:qualifiedValueShape [ sh:in ( :Tooth ) ] ;
+                  sh:qualifiedMinCount 1 ; sh:qualifiedMaxCount 1 ] ;
+    sh:sparql [ sh:prefixes <http://example.org/tf> ; sh:select "SELECT $this WHERE { }" ] .
+<http://example.org/tf> sh:declare [ sh:prefix "" ; sh:namespace "http://example.org/tf#"^^xsd:anyURI ] .
 """
 
 
@@ -49,19 +53,24 @@ def test_ontology_json():
     assert {k: n["kind"] for k, n in by.items()} == {
         "Tooth": "Class", "Molar": "Class", "Finding": "Class", "hasFinding": "Object property",
         "fdi": "Datatype property", "t36": "Individual", "Crown": "Class", "Typo": "Undeclared",
-        "ToothShape": "Node shape", "fdi [1..1]": "Property shape",
-    }  # no owl:Ontology header, no XSD / OWL vocabulary nodes
+        "ToothShape": "Node shape", "fdi [1..1]": "Property shape", "SPARQL constraint": "SPARQL constraint",
+        "hasFinding/fdi [1..1]": "Property shape", "in (1)": "Other",
+    }  # no owl:Ontology header, no sh:declare entry, no XSD / OWL vocabulary nodes
     ids = {n["id"]: n["name"] for n in data["nodes"]}
     assert {(ids[l["source"]], l["pred"], ids[l["target"]]) for l in data["links"]} == {
         ("Molar", "rdfs:subClassOf", "Tooth"), ("Crown", "rdfs:subClassOf", "Typo"),
         ("hasFinding", "rdfs:domain", "Tooth"), ("hasFinding", "rdfs:range", "Finding"),
         ("fdi", "rdfs:domain", "Tooth"), ("t36", "rdf:type", "Molar"),
         ("ToothShape", "sh:targetClass", "Tooth"), ("ToothShape", "sh:property", "fdi [1..1]"),
-        ("fdi [1..1]", "sh:path", "fdi"),
+        ("fdi [1..1]", "sh:path", "fdi"), ("ToothShape", "sh:sparql", "SPARQL constraint"),
+        ("ToothShape", "sh:property", "hasFinding/fdi [1..1]"), ("hasFinding/fdi [1..1]", "sh:path", "hasFinding"),
+        ("hasFinding/fdi [1..1]", "sh:path", "fdi"), ("hasFinding/fdi [1..1]", "sh:qualifiedValueShape", "in (1)"),
+        ("in (1)", "sh:in", "Tooth"),
     }
     assert {k: n["branch"] for k, n in by.items()} == {
         "Tooth": "Tooth", "Molar": "Tooth", "Finding": "Finding", "hasFinding": "Tooth", "fdi": "Tooth",
         "t36": "Tooth", "Crown": "Typo", "Typo": "Typo", "ToothShape": "Tooth", "fdi [1..1]": "Tooth",
+        "SPARQL constraint": "Tooth", "hasFinding/fdi [1..1]": "Tooth", "in (1)": "(none)",
     }
     assert by["fdi"]["attrs"]["rdfs:range"] == ["xsd:integer"]
     assert by["fdi [1..1]"]["attrs"]["sh:in"] == ["(11 12)"]  # literal lists stay attributes
@@ -81,7 +90,7 @@ def test_server():
         server, base = serve(ttl)
         try:
             assert b"vendor.js" in urlopen(base).read()  # static page from web/
-            assert len(json.load(urlopen(base + "api/ontology"))["nodes"]) == 10
+            assert len(json.load(urlopen(base + "api/ontology"))["nodes"]) == 13
             before = urlopen(base + "api/version").read()
             ttl[0].write_text(":broken")
             assert urlopen(base + "api/version").read() != before  # the page notices the edit

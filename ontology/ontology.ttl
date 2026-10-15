@@ -106,6 +106,93 @@
     rdfs:domain :Source ;
     rdfs:range xsd:string .
 
+# --- Findings ------------------------------------------------------------------
+
+:Finding a owl:Class ;
+    rdfs:label "finding"@en ;
+    rdfs:comment "Something observed in a patient, such as a filling, a crown or a lesion."@en .
+
+:fromSource a owl:ObjectProperty ;
+    rdfs:label "from source"@en ;
+    rdfs:comment "The annotation this finding was read from."@en ;
+    rdfs:domain :Finding ;
+    rdfs:range :Source .
+
+:aboutStructure a owl:ObjectProperty ;
+    rdfs:label "about structure"@en ;
+    rdfs:comment "An anatomical structure this finding describes. A finding about several structures points to each of them."@en ;
+    rdfs:domain :Finding ;
+    rdfs:range :AnatomicalStructure .
+
+# Specific roles of :aboutStructure. As sub-properties, :supportTooth :t35 also means
+# :aboutStructure :t35 under RDFS inference: write the most specific property you know,
+# query :aboutStructure for everything about a structure.
+:supportTooth a owl:ObjectProperty ;
+    rdfs:subPropertyOf :aboutStructure ;
+    rdfs:label "support tooth"@en ;
+    rdfs:comment "A present tooth that carries this restoration, e.g. an abutment of a bridge."@en ;
+    rdfs:domain :Finding ;
+    rdfs:range :Tooth .
+
+:replacesTooth a owl:ObjectProperty ;
+    rdfs:subPropertyOf :aboutStructure ;
+    rdfs:label "replaces tooth"@en ;
+    rdfs:comment "The slot of the absent tooth this restoration replaces, e.g. the slot of an implant or of a bridge pontic."@en ;
+    rdfs:domain :Finding ;
+    rdfs:range :Tooth .
+
+:SegmentedStructure a owl:Class ;
+    rdfs:subClassOf :Finding ;
+    rdfs:label "segmented structure"@en ;
+    rdfs:comment "The structure is segmented in a mask, so it is visible in that acquisition. One per structure label present in the mask."@en .
+
+:Restoration a owl:Class ;
+    rdfs:subClassOf :Finding ;
+    rdfs:label "restoration"@en ;
+    rdfs:comment "Dental work that replaces or covers tooth tissue."@en .
+
+:Crown a owl:Class ;
+    rdfs:subClassOf :Restoration ;
+    rdfs:label "crown"@en ;
+    rdfs:comment "Artificial crown covering a tooth (:aboutStructure the tooth) or an implant (:aboutImplant the implant, :replacesTooth its slot)."@en .
+
+:Bridge a owl:Class ;
+    rdfs:subClassOf :Restoration ;
+    rdfs:label "bridge"@en ;
+    rdfs:comment "Fixed bridge: artificial teeth (pontics) held by crowns on the neighbouring teeth or implants. :supportTooth for each abutment, :replacesTooth for each pontic slot."@en .
+
+:Implant a owl:Class ;
+    rdfs:subClassOf :Restoration ;
+    rdfs:label "implant"@en ;
+    rdfs:comment "Artificial root placed in the jawbone. :replacesTooth for the slot of the tooth it replaces."@en .
+
+:aboutImplant a owl:ObjectProperty ;
+    rdfs:label "about implant"@en ;
+    rdfs:comment "The implant this crown sits on."@en ;
+    rdfs:domain :Crown ;
+    rdfs:range :Implant .
+
+# Geometry of the segment a finding was read from, for findings from a segmentation mask.
+# Coordinates are voxel indices (i j k) of the source mask, in the axis order of its file;
+# the acquisition's :Metadata gives orientation and spacing.
+:boundingBox a owl:AnnotationProperty ;
+    rdfs:label "bounding box"@en ;
+    rdfs:comment "Smallest box holding the segment: \"imin jmin kmin imax jmax kmax\", inclusive voxel indices, e.g. \"120 98 40 150 130 95\"."@en ;
+    rdfs:domain :Finding ;
+    rdfs:range xsd:string .
+
+:centroid a owl:AnnotationProperty ;
+    rdfs:label "centroid"@en ;
+    rdfs:comment "Centre of mass of the segment: \"i j k\" in voxel units, e.g. \"135.2 113.9 67.5\"."@en ;
+    rdfs:domain :Finding ;
+    rdfs:range xsd:string .
+
+:volume a owl:AnnotationProperty ;
+    rdfs:label "volume"@en ;
+    rdfs:comment "Volume of the segment in mm³: voxel count times voxel volume, e.g. 412.83."@en ;
+    rdfs:domain :Finding ;
+    rdfs:range xsd:decimal .
+
 # --- Anatomical structures -----------------------------------------------------
 # An individual is one structure of one patient, e.g. tooth 36 of case 001.
 
@@ -116,7 +203,7 @@
 :Tooth a owl:Class ;
     rdfs:subClassOf :AnatomicalStructure ;
     rdfs:label "tooth"@en ;
-    rdfs:comment "One tooth."@en .
+    rdfs:comment "One tooth slot of the patient, identified by its FDI number. The mouth model has all 32 permanent teeth, present or not: a missing tooth is a finding about its slot."@en .
 
 :Pulp a owl:Class ;
     rdfs:subClassOf :AnatomicalStructure ;
@@ -148,10 +235,11 @@
     rdfs:label "jawbone"@en ;
     rdfs:comment "Maxilla (upper) or mandible (lower)."@en .
 
+# No rdfs:domain: an OWL annotation property can only have one named class as its domain,
+# and this one is used on :AnatomicalStructure and :Restoration. shapes.ttl says where.
 :segmentationLabel a owl:AnnotationProperty ;
     rdfs:label "segmentation label"@en ;
-    rdfs:comment "Voxel value of this structure in its segmentation mask, set by the parser, e.g. 36 for tooth 36, 136 for its pulp (ToothFairy3 dataset.json)."@en ;
-    rdfs:domain :AnatomicalStructure ;
+    rdfs:comment "Voxel value of this structure or restoration in its segmentation mask, set by the parser, e.g. 36 for tooth 36, 136 for its pulp, 9 for a crown (ToothFairy3 dataset.json)."@en ;
     rdfs:range xsd:integer .
 
 # --- Positions -----------------------------------------------------------------

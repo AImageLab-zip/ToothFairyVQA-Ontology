@@ -14,6 +14,29 @@ def conforms(ttl):
     return validate(data, shacl_graph=SHAPES, ont_graph=ONTOLOGY, inference="rdfs")[0]
 
 
+def mouth(cls, *positions):
+    """One patient with one structure of class cls per position (blank-node Turtle bodies)."""
+    return ':pt a :Patient ; :hasStructure ' + ', '.join(f'[ a :{cls} ; :hasPosition [ {p} ] ]' for p in positions) + ' .'
+
+
+def side(s, j):
+    return f'a :SidePosition ; :side "{s}" ; :jaw "{j}"'
+
+
+def jaw(j):
+    return f'a :JawPosition ; :jaw "{j}"'
+
+
+T36 = 'a :ToothPosition ; :fdiNumber 36 ; :side "left" ; :jaw "lower"'
+P36 = f'[ {T36} ]'
+POS36 = f':pos {T36} .'
+TOOTH = ':pt a :Patient ; :hasStructure :t . :t a :Tooth ; :hasPosition :pos . ' + POS36  # valid tooth 36
+PULP = TOOTH + ' :pt :hasStructure :p . :p a :Pulp ; :hasPosition :pos .'               # plus its pulp
+SEG = TOOTH + ' :f a :SegmentedStructure ; :aboutStructure :t ; :fromSource :m . :m a :SegmentationMask ; :filename "a.nii.gz" .'
+# slots 35, 36 (missing) and 37, and a mask
+GAP = ':pt a :Patient ; :hasStructure :t35, :t36, :t37 . :m a :SegmentationMask ; :filename "a.nii.gz" . ' + ' '.join(
+    f':t{n} a :Tooth ; :hasPosition [ a :ToothPosition ; :fdiNumber {n} ; :side "left" ; :jaw "lower" ] .' for n in (35, 36, 37))
+
 VALID = [
     ':m a :Metadata .',  # every property is optional
     ':m a :Metadata ; :spacing "0.3 0.3 0.3" ; :orientationName "LPS" ; :orientationMatrix "-1 0 0 0 -1 0 0 0 1" .',
@@ -23,14 +46,34 @@ VALID = [
     ':r a :TextReport ; :filename "ToothFairy3F_001_0000.txt" .',
     ':s a :SegmentationMask ; :filename "ToothFairy3F_001.nii.gz" .',
     ':x a :Source .',  # filename is only required on reports and masks
-    ':t a :Tooth ; :segmentationLabel 36 .',
-    ':p a :Pulp ; :segmentationLabel 136 .',
-    ':c a :AlveolarCanal .',  # label is optional: found only in a report
     ':p a :ToothPosition ; :fdiNumber 36 ; :side "left" ; :jaw "lower" .',
     ':p a :ToothPosition ; :fdiNumber 85 ; :side "right" ; :jaw "lower" .',  # deciduous
+    ':p a :ToothPosition ; :fdiNumber 61 ; :side "left" ; :jaw "upper" .',   # deciduous upper left
     ':p a :SidePosition ; :side "midline" ; :jaw "lower" .',  # lingual canal
     ':p a :JawPosition ; :jaw "upper" .',
-    ':t a :Tooth ; :hasPosition [ a :ToothPosition ; :fdiNumber 11 ; :side "right" ; :jaw "upper" ] .',
+    # structures
+    TOOTH,
+    TOOTH + ' :t :segmentationLabel 36 .',
+    PULP + ' :p :segmentationLabel 136 .',
+    mouth('Tooth', 'a :ToothPosition ; :fdiNumber 11 ; :side "right" ; :jaw "upper"'),
+    mouth('MaxillarySinus', side('left', 'upper'), side('right', 'upper')),
+    mouth('AlveolarCanal', side('left', 'lower'), side('right', 'lower')),  # no label: found only in a report
+    mouth('IncisiveCanal', side('left', 'lower'), side('right', 'lower')),
+    mouth('LingualCanal', side('midline', 'lower'), side('midline', 'lower')),  # can be more than one
+    mouth('Jawbone', jaw('upper'), jaw('lower')),
+    # one per side is per class; structures may share a position individual
+    ':pt a :Patient ; :hasStructure [ a :AlveolarCanal ; :hasPosition :l ], [ a :IncisiveCanal ; :hasPosition :l ] . :l ' + side('left', 'lower') + ' .',
+    f':a a :Patient ; :hasStructure [ a :Tooth ; :hasPosition {P36} ] . :b a :Patient ; :hasStructure [ a :Tooth ; :hasPosition {P36} ] .',  # one 36 each
+    # findings
+    TOOTH + ' :f a :Finding ; :aboutStructure :t ; :fromSource :r . :r a :TextReport ; :filename "a.txt" .',
+    PULP + ' :f a :Finding ; :aboutStructure :t, :p ; :fromSource :r, :s . :r a :TextReport ; :filename "a.txt" . :s a :SegmentationMask ; :filename "a.nii.gz" .',
+    SEG,  # geometry is optional
+    SEG + ' :f :boundingBox "120 98 40 150 130 95" ; :centroid "135.2 113.9 67.5" ; :volume 412.83 .',
+    SEG + ' :c a :Crown ; :aboutStructure :t ; :fromSource :m ; :segmentationLabel 9 ; :volume 120.5 ; :boundingBox "1 2 3 4 5 6" ; :centroid "2 3 4" .',
+    TOOTH + ' :i a :Implant ; :aboutStructure :t ; :fromSource :r . :r a :TextReport ; :filename "a.txt" .',  # from a report
+    # roles: sub-properties of aboutStructure satisfy "about at least one structure"
+    GAP + ' :b a :Bridge ; :supportTooth :t35, :t37 ; :replacesTooth :t36 ; :fromSource :m .',
+    GAP + ' :i a :Implant ; :replacesTooth :t36 ; :fromSource :m . :c a :Crown ; :aboutImplant :i ; :replacesTooth :t36 ; :fromSource :m .',
 ]
 INVALID = [
     ':m a :Metadata ; :spacing "0.3, 0.3, 0.3" .',          # commas
@@ -48,10 +91,7 @@ INVALID = [
     ':r a :TextReport .',                               # no filename
     ':s a :SegmentationMask ; :filename "" .',          # empty
     ':s a :SegmentationMask ; :filename "a.nii.gz", "b.nii.gz" .',
-    ':t a :Tooth ; :segmentationLabel "36" .',          # not an integer
-    ':t a :Tooth ; :segmentationLabel 0 .',             # background
-    ':j a :Jawbone ; :segmentationLabel 1, 2 .',
-    ':x :segmentationLabel 3.5 .',  # untyped subject: rdfs:domain makes it :AnatomicalStructure
+    # positions
     ':p a :JawPosition .',                                              # no jaw
     ':p a :JawPosition ; :jaw "Upper" .',
     ':p a :SidePosition ; :jaw "lower" .',                              # no side
@@ -60,7 +100,74 @@ INVALID = [
     ':p a :ToothPosition ; :fdiNumber 56 ; :side "right" ; :jaw "upper" .',  # deciduous stop at 5
     ':p a :ToothPosition ; :fdiNumber "36" ; :side "left" ; :jaw "lower" .',
     ':p a :ToothPosition ; :fdiNumber 11 ; :side "midline" ; :jaw "upper" .',
+    ':p a :StructurePosition ; :jaw "upper" .',                         # no concrete class
+    ':p a :ToothPosition, :SidePosition ; :fdiNumber 36 ; :side "left" ; :jaw "lower" .',  # two classes
+    # FDI quadrant vs side and jaw
+    ':p a :ToothPosition ; :fdiNumber 36 ; :side "right" ; :jaw "lower" .',
+    ':p a :ToothPosition ; :fdiNumber 16 ; :side "right" ; :jaw "lower" .',
+    ':p a :ToothPosition ; :fdiNumber 85 ; :side "left" ; :jaw "lower" .',
+    # segmentation label
+    TOOTH + ' :t :segmentationLabel "36" .',  # not an integer
+    TOOTH + ' :t :segmentationLabel 0 .',     # background
+    TOOTH + ' :t :segmentationLabel 36, 37 .',
+    ':x :segmentationLabel 3 .',                    # neither structure nor restoration
+    SEG + ' :f :segmentationLabel 36 .',            # the label goes on the structure, not its finding
+    SEG + ' :c a :Crown ; :aboutStructure :t ; :fromSource :m ; :segmentationLabel 0 .',
+    # exactly one concrete class
+    TOOTH + ' :t a :Pulp .',
+    mouth('AnatomicalStructure', jaw('upper')),
+    # exactly one patient
+    ':t a :Tooth ; :hasPosition :pos . ' + POS36,
+    TOOTH + ' :pt2 a :Patient ; :hasStructure :t .',
+    # exactly one position, of the class's position kind
+    ':pt a :Patient ; :hasStructure :t . :t a :Tooth .',
+    TOOTH + ' :t :hasPosition [ a :ToothPosition ; :fdiNumber 11 ; :side "right" ; :jaw "upper" ] .',
     ':t a :Tooth ; :hasPosition [ :jaw "middle" ] .',  # rdfs:range makes it a :StructurePosition
+    mouth('Tooth', jaw('lower')),
+    mouth('Jawbone', side('left', 'lower')),
+    mouth('MaxillarySinus', jaw('upper')),
+    mouth('LingualCanal', jaw('lower')),
+    # where each class can be
+    mouth('MaxillarySinus', side('left', 'lower')),
+    mouth('MaxillarySinus', side('midline', 'upper')),
+    mouth('AlveolarCanal', side('left', 'upper')),
+    mouth('IncisiveCanal', side('midline', 'lower')),
+    mouth('LingualCanal', side('left', 'lower')),
+    mouth('LingualCanal', side('midline', 'upper')),
+    # one per FDI number, side or jaw per patient
+    mouth('Tooth', T36, T36),
+    PULP + ' :pt :hasStructure :p2 . :p2 a :Pulp ; :hasPosition :pos .',
+    mouth('MaxillarySinus', side('left', 'upper'), side('left', 'upper')),
+    mouth('AlveolarCanal', side('right', 'lower'), side('right', 'lower')),
+    mouth('IncisiveCanal', side('left', 'lower'), side('left', 'lower')),
+    mouth('Jawbone', jaw('upper'), jaw('upper')),
+    # a pulp shares its tooth's position individual
+    ':pt a :Patient ; :hasStructure :p . :p a :Pulp ; :hasPosition :pos . ' + POS36,  # no tooth
+    f':pt a :Patient ; :hasStructure :t, :p . :t a :Tooth ; :hasPosition {P36} . :p a :Pulp ; :hasPosition {P36} .',  # equal values, other individual
+    ':a a :Patient ; :hasStructure :t . :b a :Patient ; :hasStructure :p . :t a :Tooth ; :hasPosition :pos . :p a :Pulp ; :hasPosition :pos . ' + POS36,  # other patient's tooth
+    # findings
+    TOOTH + ' :f a :Finding ; :aboutStructure :t .',                                    # no source
+    ':f a :Finding ; :fromSource :r . :r a :TextReport ; :filename "a.txt" .',          # no structure
+    TOOTH + ' :f a :Finding ; :aboutStructure :x ; :fromSource :r . :r a :TextReport ; :filename "a.txt" .',  # :x is no proper structure
+    TOOTH + ' :b a :Bridge ; :aboutStructure :t .',  # subclasses inherit the source rule
+    # geometry
+    SEG + ' :f :boundingBox "120 98 40 150 130" .',           # 5 numbers
+    SEG + ' :f :boundingBox "120 98 40 150 130 95.5" .',      # not an index
+    SEG + ' :f :boundingBox "120, 98, 40, 150, 130, 95" .',
+    SEG + ' :f :centroid "135.2 113.9" .',
+    SEG + ' :f :centroid "-1 113.9 67.5" .',
+    SEG + ' :f :volume 0.0 .',
+    SEG + ' :f :volume "412.83" .',                           # not a number
+    SEG + ' :f :volume 412.83, 500.1 .',
+    # a segmented structure comes from exactly one mask
+    TOOTH + ' :f a :SegmentedStructure ; :aboutStructure :t ; :fromSource :r . :r a :TextReport ; :filename "a.txt" .',
+    SEG + ' :f :fromSource :m2 . :m2 a :SegmentationMask ; :filename "b.nii.gz" .',
+    # roles point to teeth, aboutImplant to an implant
+    PULP + ' :b a :Bridge ; :supportTooth :p ; :fromSource :r . :r a :TextReport ; :filename "a.txt" .',  # a pulp
+    GAP + ' :c a :Crown ; :aboutImplant :t36 ; :replacesTooth :t36 ; :fromSource :m .',  # a tooth slot
+    # only a crown sits on an implant
+    GAP + ' :i a :Implant ; :replacesTooth :t36 ; :fromSource :m . :b a :Bridge ; :supportTooth :t35, :t37 ; :aboutImplant :i ; :fromSource :m .',
+    GAP + ' :i a :Implant ; :replacesTooth :t36 ; :fromSource :m . :j a :Implant ; :replacesTooth :t36 ; :aboutImplant :i ; :fromSource :m .',
 ]
 
 
