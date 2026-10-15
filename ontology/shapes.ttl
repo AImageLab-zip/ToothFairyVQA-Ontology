@@ -1,0 +1,98 @@
+@prefix :    <https://ditto.ing.unimore.it/toothfairy/ontology#> .
+@prefix sh:  <http://www.w3.org/ns/shacl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+# --- Metadata ------------------------------------------------------------------
+# Values are space-separated number strings (see ontology.ttl). Every property is
+# optional, because which ones apply depends on the modality, but each may appear
+# at most once. Patterns use XSD regex (no lookaheads), as required by SHACL.
+
+:MetadataShape a sh:NodeShape ;
+    sh:targetClass :Metadata ;
+    sh:property [
+        sh:path :spacing ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        # 2 (pixels) or 3 (voxels) non-negative decimals
+        sh:pattern "^[0-9]*[.]?[0-9]+( [0-9]*[.]?[0-9]+){1,2}$" ;
+        sh:message "spacing: at most one string of 2 or 3 non-negative numbers in mm, space-separated, e.g. \"0.3 0.3 0.3\"." ;
+    ] , [
+        sh:path :orientationMatrix ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        # 4 (2x2) or 9 (3x3) signed decimals, scientific notation allowed
+        sh:pattern "^-?[0-9]*[.]?[0-9]+([eE][-+]?[0-9]+)?(( -?[0-9]*[.]?[0-9]+([eE][-+]?[0-9]+)?){3}|( -?[0-9]*[.]?[0-9]+([eE][-+]?[0-9]+)?){8})$" ;
+        sh:message "orientationMatrix: at most one string of 4 (2x2) or 9 (3x3) numbers, row-major, space-separated, e.g. \"-1 0 0 0 -1 0 0 0 1\"." ;
+    ] , [
+        sh:path :orientationName ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        # one letter from each of L/R, A/P, S/I in any order: the 48 valid 3D axis codes.
+        # 2D codes (IOP) are not covered yet.
+        sh:pattern "^([LR][AP][SI]|[LR][SI][AP]|[AP][LR][SI]|[AP][SI][LR]|[SI][LR][AP]|[SI][AP][LR])$" ;
+        sh:message "orientationName: at most one 3-letter axis code with one of L/R, A/P, S/I each, e.g. \"RAS\", \"LPS\"." ;
+    ] .
+
+# --- Sources -------------------------------------------------------------------
+
+:FileSourceShape a sh:NodeShape ;
+    sh:targetClass :TextReport , :SegmentationMask ;
+    sh:property [
+        sh:path :filename ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:minLength 1 ;
+        sh:message "filename: text reports and segmentation masks need exactly one non-empty file name." ;
+    ] .
+
+# --- Anatomical structures -----------------------------------------------------
+# Optional: a structure found only in a text report has no mask label. 0 is background.
+
+:AnatomicalStructureShape a sh:NodeShape ;
+    sh:targetClass :AnatomicalStructure ;
+    sh:property [
+        sh:path :segmentationLabel ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:integer ;
+        sh:minInclusive 1 ;
+        sh:message "segmentationLabel: at most one positive integer, the structure's voxel value in its mask, e.g. 36." ;
+    ] .
+
+# --- Positions -----------------------------------------------------------------
+
+:PositionShape a sh:NodeShape ;
+    sh:targetClass :StructurePosition ;
+    sh:property [
+        sh:path :jaw ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:in ( "upper" "lower" ) ;
+        sh:message "jaw: every position needs exactly one of \"upper\" or \"lower\"." ;
+    ] .
+
+:SidePositionShape a sh:NodeShape ;
+    sh:targetClass :ToothPosition , :SidePosition ;
+    sh:property [
+        sh:path :side ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:in ( "left" "right" "midline" ) ;
+        sh:message "side: tooth and side positions need exactly one of \"left\", \"right\" or \"midline\"." ;
+    ] .
+
+:ToothPositionShape a sh:NodeShape ;
+    sh:targetClass :ToothPosition ;
+    sh:property [
+        sh:path :fdiNumber ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:integer ;
+        # quadrants 1-4: permanent teeth 1-8; quadrants 5-8: deciduous teeth 1-5
+        sh:pattern "^([1-4][1-8]|[5-8][1-5])$" ;
+        sh:message "fdiNumber: exactly one FDI tooth number, 11-48 (permanent) or 51-85 (deciduous), e.g. 36." ;
+    ] , [
+        sh:path :side ;
+        sh:in ( "left" "right" ) ;
+        sh:message "side: a tooth is \"left\" or \"right\", never \"midline\"." ;
+    ] .

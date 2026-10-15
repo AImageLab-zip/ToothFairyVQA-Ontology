@@ -1,0 +1,11 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+
+# Patient data (reports + symlink to ToothFairy3) — never commit
+data/
+
+# Local tooling
+.code-review-graph/

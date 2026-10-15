@@ -1,0 +1,203 @@
+@prefix :     <https://ditto.ing.unimore.it/toothfairy/ontology#> .
+@prefix owl:  <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+
+<https://ditto.ing.unimore.it/toothfairy/ontology> a owl:Ontology ;
+    rdfs:label "ToothFairy dental ontology"@en ;
+    rdfs:comment "Mouth model merging findings from CBCT, IOS and IOP annotations."@en .
+
+# --- Patient -----------------------------------------------------------------
+
+:Patient a owl:Class ;
+    rdfs:label "Patient"@en .
+
+:hasModality a owl:ObjectProperty ;
+    rdfs:label "has modality"@en ;
+    rdfs:comment "An acquisition of this patient."@en ;
+    rdfs:domain :Patient ;
+    rdfs:range :Modality .
+
+:hasStructure a owl:ObjectProperty ;
+    rdfs:label "has structure"@en ;
+    rdfs:comment "An anatomical structure of this patient."@en ;
+    rdfs:domain :Patient ;
+    rdfs:range :AnatomicalStructure .
+
+# --- Modalities ----------------------------------------------------------------
+# An individual of a modality class is one acquisition (one scan / image).
+
+:Modality a owl:Class ;
+    rdfs:label "Modality"@en ;
+    rdfs:comment "An imaging acquisition of a patient. Each individual is one scan or image."@en .
+
+:CBCT a owl:Class ;
+    rdfs:subClassOf :Modality ;
+    rdfs:label "CBCT"@en ;
+    rdfs:comment "Cone-beam computed tomography volume."@en .
+
+:IOP a owl:Class ;
+    rdfs:subClassOf :Modality ;
+    rdfs:label "IOP"@en ;
+    rdfs:comment "Intraoral periapical radiograph."@en .
+
+:IOS a owl:Class ;
+    rdfs:subClassOf :Modality ;
+    rdfs:label "IOS"@en ;
+    rdfs:comment "Intraoral scan (3D surface mesh)."@en .
+
+# --- Metadata ------------------------------------------------------------------
+
+:Metadata a owl:Class ;
+    rdfs:label "Metadata"@en ;
+    rdfs:comment "Technical properties of one acquisition. Which properties apply depends on the modality."@en .
+
+:hasMetadata a owl:ObjectProperty ;
+    rdfs:label "has metadata"@en ;
+    rdfs:domain :Modality ;
+    rdfs:range :Metadata .
+
+:orientationMatrix a owl:AnnotationProperty ;
+    rdfs:label "orientation matrix"@en ;
+    rdfs:comment "Direction cosines of the image axes in RAS+ world space (NIfTI affine without spacing), row-major, space-separated. 3x3 for volumes, 2x2 for 2D images, e.g. \"-1 0 0 0 -1 0 0 0 1\"."@en ;
+    rdfs:domain :Metadata ;
+    rdfs:range xsd:string .
+
+:orientationName a owl:AnnotationProperty ;
+    rdfs:label "orientation name"@en ;
+    rdfs:comment "Axis codes: the anatomical direction each image axis points to, e.g. \"RAS\", \"LAS\", \"LPS\"."@en ;
+    rdfs:domain :Metadata ;
+    rdfs:range xsd:string .
+
+:spacing a owl:AnnotationProperty ;
+    rdfs:label "spacing"@en ;
+    rdfs:comment "Voxel/pixel size in mm along each image axis, space-separated, e.g. \"0.3 0.3 0.3\"."@en ;
+    rdfs:domain :Metadata ;
+    rdfs:range xsd:string .
+
+# --- Sources -------------------------------------------------------------------
+# A source is one annotation a finding was read from. Every source belongs to one acquisition.
+
+:Source a owl:Class ;
+    rdfs:label "Source"@en ;
+    rdfs:comment "Where a finding comes from: one annotation of one acquisition."@en .
+
+:TextReport a owl:Class ;
+    rdfs:subClassOf :Source ;
+    rdfs:label "text report"@en ;
+    rdfs:comment "A free-text radiology report."@en .
+
+:SegmentationMask a owl:Class ;
+    rdfs:subClassOf :Source ;
+    rdfs:label "segmentation mask"@en ;
+    rdfs:comment "A label volume in which each voxel value names a structure."@en .
+
+:ofModality a owl:ObjectProperty ;
+    rdfs:label "of modality"@en ;
+    rdfs:comment "The acquisition this source annotates."@en ;
+    rdfs:domain :Source ;
+    rdfs:range :Modality .
+
+# Domain is :Source because an OWL annotation property can only have one named class as its domain.
+# shapes.ttl requires it on :TextReport and :SegmentationMask.
+:filename a owl:AnnotationProperty ;
+    rdfs:label "filename"@en ;
+    rdfs:comment "Name of the file the source was read from, e.g. \"ToothFairy3F_001_0000.txt\", \"ToothFairy3F_001.nii.gz\"."@en ;
+    rdfs:domain :Source ;
+    rdfs:range xsd:string .
+
+# --- Anatomical structures -----------------------------------------------------
+# An individual is one structure of one patient, e.g. tooth 36 of case 001.
+
+:AnatomicalStructure a owl:Class ;
+    rdfs:label "anatomical structure"@en ;
+    rdfs:comment "A part of the mouth or jaws that findings are attached to."@en .
+
+:Tooth a owl:Class ;
+    rdfs:subClassOf :AnatomicalStructure ;
+    rdfs:label "tooth"@en ;
+    rdfs:comment "One tooth."@en .
+
+:Pulp a owl:Class ;
+    rdfs:subClassOf :AnatomicalStructure ;
+    rdfs:label "pulp"@en ;
+    rdfs:comment "Pulp chamber and root canals of one tooth."@en .
+
+:IncisiveCanal a owl:Class ;
+    rdfs:subClassOf :AnatomicalStructure ;
+    rdfs:label "incisive canal"@en ;
+    rdfs:comment "Mandibular incisive canal: the continuation of the inferior alveolar canal in front of the mental foramen, one per side."@en .
+
+:LingualCanal a owl:Class ;
+    rdfs:subClassOf :AnatomicalStructure ;
+    rdfs:label "lingual canal"@en ;
+    rdfs:comment "Canal opening on the lingual side of the mandible near the midline."@en .
+
+:MaxillarySinus a owl:Class ;
+    rdfs:subClassOf :AnatomicalStructure ;
+    rdfs:label "maxillary sinus"@en ;
+    rdfs:comment "Air-filled cavity of the maxilla above the upper posterior teeth, one per side."@en .
+
+:AlveolarCanal a owl:Class ;
+    rdfs:subClassOf :AnatomicalStructure ;
+    rdfs:label "alveolar canal"@en ;
+    rdfs:comment "Inferior alveolar canal: carries the inferior alveolar nerve through the mandible, one per side."@en .
+
+:Jawbone a owl:Class ;
+    rdfs:subClassOf :AnatomicalStructure ;
+    rdfs:label "jawbone"@en ;
+    rdfs:comment "Maxilla (upper) or mandible (lower)."@en .
+
+:segmentationLabel a owl:AnnotationProperty ;
+    rdfs:label "segmentation label"@en ;
+    rdfs:comment "Voxel value of this structure in its segmentation mask, set by the parser, e.g. 36 for tooth 36, 136 for its pulp (ToothFairy3 dataset.json)."@en ;
+    rdfs:domain :AnatomicalStructure ;
+    rdfs:range xsd:integer .
+
+# --- Positions -----------------------------------------------------------------
+# Where a structure is in the mouth. Which values a position needs depends on its class.
+
+:StructurePosition a owl:Class ;
+    rdfs:label "structure position"@en ;
+    rdfs:comment "Where an anatomical structure is in the mouth."@en .
+
+:ToothPosition a owl:Class ;
+    rdfs:subClassOf :StructurePosition ;
+    rdfs:label "tooth position"@en ;
+    rdfs:comment "FDI number, side and jaw of a tooth. A tooth and its pulp point to the same tooth position."@en .
+
+:SidePosition a owl:Class ;
+    rdfs:subClassOf :StructurePosition ;
+    rdfs:label "side position"@en ;
+    rdfs:comment "Side and jaw, for canals and maxillary sinuses."@en .
+
+:JawPosition a owl:Class ;
+    rdfs:subClassOf :StructurePosition ;
+    rdfs:label "jaw position"@en ;
+    rdfs:comment "Jaw only, for jawbones."@en .
+
+:hasPosition a owl:ObjectProperty ;
+    rdfs:label "has position"@en ;
+    rdfs:comment "Where this structure is."@en ;
+    rdfs:domain :AnatomicalStructure ;
+    rdfs:range :StructurePosition .
+
+:fdiNumber a owl:AnnotationProperty ;
+    rdfs:label "FDI number"@en ;
+    rdfs:comment "FDI (ISO 3950) tooth number: quadrant digit, then tooth digit counted from the midline, e.g. 36. 11-48 permanent, 51-85 deciduous."@en ;
+    rdfs:domain :ToothPosition ;
+    rdfs:range xsd:integer .
+
+# :side and :jaw have domain :StructurePosition because an OWL annotation property can only
+# have one named class as its domain. shapes.ttl says which position classes need them.
+:side a owl:AnnotationProperty ;
+    rdfs:label "side"@en ;
+    rdfs:comment "The patient's \"left\" or \"right\", or \"midline\" for a structure on the midline (e.g. the lingual canal)."@en ;
+    rdfs:domain :StructurePosition ;
+    rdfs:range xsd:string .
+
+:jaw a owl:AnnotationProperty ;
+    rdfs:label "jaw"@en ;
+    rdfs:comment "\"upper\" (maxilla) or \"lower\" (mandible)."@en ;
+    rdfs:domain :StructurePosition ;
+    rdfs:range xsd:string .
