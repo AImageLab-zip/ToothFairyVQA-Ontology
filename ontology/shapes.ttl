@@ -100,8 +100,108 @@
 :AboutImplantShape a sh:NodeShape ;
     sh:targetSubjectsOf :aboutImplant ;
     sh:class :Crown ;
-    sh:not [ sh:or ( [ sh:class :Bridge ] [ sh:class :Implant ] ) ] ;
+    sh:not [ sh:or ( [ sh:class :Bridge ] [ sh:class :Implant ] [ sh:class :PostAndCore ] [ sh:class :RemovableProsthesis ] ) ] ;
     sh:message "aboutImplant: only a crown sits on an implant." .
+
+# A restoration sits on, is supported by or replaces a tooth (:supportTooth and :replacesTooth
+# are sub-properties of :aboutStructure). The mask parser falls back to the jawbone when it
+# cannot find that tooth: a warning, not a violation, so the finding is kept but flagged.
+# Not a removable prosthesis: a complete denture is about the jawbone.
+:RestorationToothShape a sh:NodeShape ;
+    sh:targetClass :Implant , :Crown , :Bridge , :PostAndCore ;
+    sh:property [
+        sh:path :aboutStructure ;
+        sh:qualifiedValueShape [ sh:class :Tooth ] ;
+        sh:qualifiedMinCount 1 ;
+        sh:severity sh:Warning ;
+        sh:message "aboutStructure: a restoration should be about at least one tooth. This one is only about its jawbone: the parser could not find the tooth it sits on, is supported by or replaces." ;
+    ] .
+
+# An implant replaces a missing tooth. If the mask segments a tooth in the slot it replaces, that tooth sits
+# on the implant, which cannot be: the segment is the implant's crown, labelled as the tooth.
+:ImplantSlotShape a sh:NodeShape ;
+    sh:targetClass :Implant ;
+    sh:severity sh:Warning ;
+    sh:sparql [
+        sh:message "replacesTooth: tooth {?fdi} is segmented on this implant, but a tooth cannot sit on an implant: that segment is probably the implant's crown, labelled as the tooth." ;
+        sh:prefixes <https://ditto.ing.unimore.it/toothfairy/ontology> ;
+        sh:select """
+            SELECT $this ?fdi WHERE {
+                $this :replacesTooth ?tooth .
+                ?segment a :SegmentedStructure ; :aboutStructure ?tooth .
+                ?tooth :hasPosition/:fdiNumber ?fdi .
+            }""" ;
+    ] .
+
+# A crown or bridge, e.g. from a report, should meet a crown or bridge of the patient's mask, if there is one, on at
+# least one of its teeth. Class and role are not compared: the mask labels the crowns of a bridge and its pontics as
+# crowns, and the parser takes an abutment it cannot see for a pontic. A mask crown or bridge meets itself.
+:ProsthesisInMaskShape a sh:NodeShape ;
+    sh:targetClass :Crown , :Bridge ;
+    sh:severity sh:Warning ;
+    sh:sparql [
+        sh:message "aboutStructure: no crown or bridge of the mask is about the teeth this finding is about ({?teeth}): the mask may miss it, or the finding may name the wrong tooth." ;
+        sh:prefixes <https://ditto.ing.unimore.it/toothfairy/ontology> ;
+        sh:select """
+            SELECT $this (GROUP_CONCAT(DISTINCT STR(?fdi); separator=", ") AS ?teeth) WHERE {
+                $this :aboutStructure ?tooth .
+                ?tooth a :Tooth ; :hasPosition/:fdiNumber ?fdi .
+                ?patient :hasStructure ?tooth ; :hasModality ?scan .
+                ?mask a :SegmentationMask ; :ofModality ?scan .
+                FILTER NOT EXISTS {
+                    $this :aboutStructure ?shared .
+                    ?other :fromSource ?mask ; :aboutStructure ?shared ; a ?cls .
+                    FILTER (?cls IN (:Crown, :Bridge))
+                }
+            } GROUP BY $this""" ;
+    ] .
+
+:ToothAbsenceShape a sh:NodeShape ;
+    sh:targetClass :ToothAbsence ;
+    sh:property [
+        sh:path :aboutStructure ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:class :Tooth ;
+        sh:message "aboutStructure: a tooth absence is about exactly one tooth, its slot." ;
+    ] .
+
+# A tooth the mask segments is there: a finding saying it is absent contradicts the mask.
+:AbsentToothSegmentedShape a sh:NodeShape ;
+    sh:targetClass :ToothAbsence ;
+    sh:severity sh:Warning ;
+    sh:sparql [
+        sh:message "aboutStructure: this finding says tooth {?fdi} is absent, but the mask segments it." ;
+        sh:prefixes <https://ditto.ing.unimore.it/toothfairy/ontology> ;
+        sh:select """
+            SELECT $this ?fdi WHERE {
+                $this :aboutStructure ?tooth .
+                ?segment a :SegmentedStructure ; :aboutStructure ?tooth .
+                ?tooth a :Tooth ; :hasPosition/:fdiNumber ?fdi .
+            }""" ;
+    ] .
+
+# A finding about a tooth that is there (on it or supported by it, not replacing it) expects the patient's mask,
+# if there is one, to segment that tooth. Only an info: a tooth goes unsegmented for many reasons (outside the
+# scan, not annotated), and the finding may name the wrong tooth.
+:UnsegmentedToothShape a sh:NodeShape ;
+    sh:targetClass :Finding ;
+    sh:severity sh:Info ;
+    sh:sparql [
+        sh:message "aboutStructure: tooth {?fdi} is not segmented in the mask, but this finding is about it: the mask may miss it, or the finding may name the wrong tooth." ;
+        sh:prefixes <https://ditto.ing.unimore.it/toothfairy/ontology> ;
+        sh:select """
+            SELECT DISTINCT $this ?fdi WHERE {
+                $this :aboutStructure ?tooth .
+                ?tooth a :Tooth ; :hasPosition/:fdiNumber ?fdi .
+                ?patient :hasStructure ?tooth ; :hasModality ?scan .
+                ?mask a :SegmentationMask ; :ofModality ?scan .
+                FILTER NOT EXISTS { $this a :ToothAbsence }
+                FILTER NOT EXISTS { $this a :SegmentedStructure }
+                FILTER NOT EXISTS { $this :replacesTooth ?tooth }
+                FILTER NOT EXISTS { ?segment a :SegmentedStructure ; :aboutStructure ?tooth }
+            }""" ;
+    ] .
 
 # --- Anatomical structures -----------------------------------------------------
 # A structure is exactly one concrete class, belongs to exactly one patient and has

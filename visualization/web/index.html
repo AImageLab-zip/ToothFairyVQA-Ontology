@@ -3,17 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ontology Viewer</title>
+<title>ToothFairy Viewer</title>
 <style>
   :root { --bg: #0b1020; --panel: #0f172a; --panel2: #131d33; --line: #1e293b; --text: #e2e8f0; --muted: #94a3b8;
-          --accent: #60a5fa; --bad: #ef4444; color-scheme: dark; }
+          --accent: #60a5fa; --bad: #ef4444; --warn: #f59e0b; color-scheme: dark; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
   button, select, input { font: inherit; color: inherit; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; }
   button { cursor: pointer; } button:hover, select:hover { border-color: #334155; }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   header { height: 46px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
-  .brand { font-weight: 700; letter-spacing: .02em; }
+  .brand { font-weight: 700; letter-spacing: .02em; margin-right: 6px; }
+  #casePick { display: flex; gap: 4px; align-items: center; } #case { max-width: 230px; }
   #sources { color: var(--muted); }
   #search { width: 300px; margin-left: auto; }
   #stats { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 230px; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -44,6 +45,22 @@
   .sw { width: 10px; height: 10px; border-radius: 3px; flex: none; }
   .gl { width: 14px; text-align: center; flex: none; font-size: 14px; line-height: 1; }
 
+  /* dental chart (case view) */
+  #chart { padding: 8px 10px 6px; border-bottom: 1px solid var(--line); }
+  .arch { display: grid; grid-template-columns: repeat(16, minmax(0, 1fr)); gap: 3px; }
+  .arch + .arch { margin-top: 3px; }
+  .cell { min-height: 44px; border: 1px solid var(--line); border-radius: 6px; padding: 2px 3px; cursor: pointer; display: flex; flex-wrap: wrap;
+          align-content: flex-start; gap: 2px; background: #0a1122; }
+  .cell:nth-child(8) { margin-right: 5px; }
+  .cell .num { width: 100%; font-size: 11px; color: #475569; font-weight: 600; }
+  .cell.tooth { background: #142540; } .cell.tooth .num { color: var(--text); }
+  .cell.bad { border-color: var(--warn); } .cell.sel { outline: 2px solid var(--accent); }
+  .badge { font-size: 10px; padding: 0 4px; border-radius: 4px; border: 1px solid var(--c); background: var(--c); color: #0b1020; font-weight: 700; line-height: 15px; }
+  .badge.supports, .badge.replaces { background: transparent; color: var(--c); } .badge.replaces { border-style: dashed; }
+  .badge.sel { outline: 2px solid #fff; }
+  .other { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 5px; }
+  .legend { font-size: 11px; color: var(--muted); margin-top: 4px; }
+
   /* details */
   #details h2 { margin: 2px 0; font-size: 16px; overflow-wrap: anywhere; }
   #details h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 14px 0 4px; }
@@ -52,6 +69,7 @@
   dl { display: grid; grid-template-columns: max-content 1fr; gap: 3px 10px; margin: 8px 0; } dt { color: var(--muted); } dd { margin: 0; overflow-wrap: anywhere; }
   .chip { font-size: 11px; padding: 0 7px; border-radius: 10px; border: 1px solid var(--c, #334155); margin: 1px; background: transparent; line-height: 18px; }
   .rel { margin: 3px 0; } .pred { color: var(--muted); font-size: 12px; margin-right: 4px; }
+  .issue { margin: 4px 0; padding: 4px 8px; border-left: 3px solid var(--c); background: var(--panel2); border-radius: 4px; }
 
   /* table */
   table { border-collapse: collapse; width: 100%; font-size: 12px; }
@@ -65,7 +83,15 @@
 </head>
 <body>
 <header>
-  <span class="brand">Ontology viewer</span>
+  <span class="brand">ToothFairy viewer</span>
+  <button class="tab" data-view="onto">Ontology</button>
+  <button class="tab" data-view="case" hidden>Case</button>
+  <span id="casePick" hidden>
+    <button id="prev" title="Previous case ( [ )" aria-label="Previous case">‹</button>
+    <select id="case" aria-label="Mouth graph (from the cases folder)"></select>
+    <button id="next" title="Next case ( ] )" aria-label="Next case">›</button>
+    <span id="flagSum" class="sub"></span>
+  </span>
   <span id="sources"></span>
   <input id="search" type="search" placeholder="Search — Enter jumps to next match ( / )" aria-label="Search">
   <span id="stats">loading…</span>
@@ -73,6 +99,7 @@
 <main>
   <aside id="side" aria-label="Filters and display options"></aside>
   <section id="center">
+    <div id="chart" hidden></div>
     <div class="bar">
       <button class="mode" data-mode="graph">3D graph</button>
       <button class="mode" data-mode="table">Table</button>
@@ -92,56 +119,102 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const push = (m, k, v) => (m.get(k) ?? m.set(k, []).get(k)).push(v);
 const getJSON = async url => { const r = await fetch(url, { cache: 'no-store' }); const b = await r.json(); if (!r.ok) throw new Error(b.error); return b; };
 
+// ---------------------------------------------------------------- views: the ontology, and one mouth graph (case)
+const views = {
+  onto: {
+    name: 'onto', store: 'toothfairy-ontology-viewer', api: '/api/ontology',
+    facets: [
+      { key: 'kind', label: 'Kind', get: n => [n.kind] },
+      { key: 'branch', label: 'Branch (root class)', get: n => [n.branch] },
+      { key: 'file', label: 'Defined in', get: n => n.files.length ? n.files : ['(not defined)'] },
+      { key: 'ns', label: 'Namespace', get: n => [n.ns] },
+    ],
+    layouts: [['force', 'force'], ['tree', 'tree (roots on top)'], ['radial', 'radial']],
+    defaults: { layout: 'force', colorBy: 'kind', sizeBy: 'links', labels: 'auto', labelText: 'name', hops: 0, hideIsolated: false },
+    cols: [['name', 'Term'], ['kind', 'Kind'], ['branch', 'Branch'], ['files', 'Defined in'], ['degree', 'Links', 'num'], ['desc', 'Below', 'num'], ['comment', 'Description', 'long']],
+    sort: { key: 'name', dir: 1 },
+  },
+  case: {
+    name: 'case', store: 'toothfairy-case-viewer', api: '/api/case',
+    facets: [
+      { key: 'kind', label: 'Class', get: n => [n.kind] },
+      { key: 'quad', label: 'Quadrant', get: n => n.quad, byName: true },
+      { key: 'validation', label: 'Validation (SHACL)', get: n => [n.validation] },
+    ],
+    layouts: [['anatomical', 'anatomical'], ['force', 'force']],
+    defaults: { case: '', layout: 'anatomical', colorBy: 'kind', labels: 'auto', hops: 0, hideIsolated: false,
+                hidden: { kind: ['SegmentedStructure', 'Pulp', 'ToothPosition', 'SidePosition', 'JawPosition'] }, hiddenPreds: ['hasStructure'] },
+    cols: [['name', 'Node'], ['kind', 'Class'], ['teeth', 'Teeth'], ['vol', 'mm³', 'num'], ['validation', 'SHACL']],
+    sort: { key: 'kind', dir: 1 },
+  },
+};
+let V = views.onto, cases = [], flags = {}, down = false;  // V: the view on screen; flags: case -> worst SHACL severity
+
 // ---------------------------------------------------------------- kinds, shapes, colours
 const GRAY = '#64748b', DIM = '#1e293b';
-const KIND = {  // kind: [shape, colour]
+const KIND = {  // ontology kind: [shape, colour]
   'Class': ['sphere', '#60a5fa'], 'Object property': ['cube', '#34d399'], 'Datatype property': ['cylinder', '#2dd4bf'],
   'Annotation property': ['octa', '#a3e635'], 'Property': ['cube', '#86efac'], 'Individual': ['tetra', '#c084fc'],
   'Node shape': ['dodeca', '#f97316'], 'Property shape': ['cone', '#facc15'], 'Restriction': ['torus', '#f472b6'],
   'SPARQL constraint': ['cone', '#fb7185'],
   'Undeclared': ['sphere', '#ef4444'], 'Other': ['sphere', GRAY],
 };
-const GLYPH = { sphere: '●', cube: '■', cylinder: '▮', octa: '◆', tetra: '▲', dodeca: '⬟', cone: '▼', torus: '◯' };
-const glyph = (k, color) => `<span class="gl" style="color:${color ?? (KIND[k] ?? KIND.Other)[1]}">${GLYPH[(KIND[k] ?? KIND.Other)[0]]}</span>`;
+const GLYPH = { sphere: '●', cube: '■', cylinder: '▮', octa: '◆', tetra: '▲', dodeca: '⬟', cone: '▼', torus: '◯', ring: '◯' };
 const PALETTE = ['#60a5fa', '#f97316', '#34d399', '#f472b6', '#a78bfa', '#facc15', '#22d3ee', '#fb7185', '#a3e635', '#c084fc',
                  '#fdba74', '#5eead4', '#93c5fd', '#fca5a5', '#86efac', '#fde047', '#e879f9', '#67e8f9', '#d6d3d1', '#bef264'];
-const colorMaps = {};
-function colorFor(scope, v) {
-  if (scope === 'kind' && KIND[v]) return KIND[v][1];
+const SEVERITY = { Violation: '#ef4444', Warning: '#f59e0b', Info: '#60a5fa', ok: '#34d399' };  // SHACL validation of a case
+// case classes in a fixed order, so each keeps its colour from case to case
+const CASE_KINDS = ['Tooth', 'Crown', 'Bridge', 'Implant', 'Pulp', 'Jawbone', 'AlveolarCanal', 'IncisiveCanal', 'LingualCanal', 'MaxillarySinus',
+                    'ToothPosition', 'SidePosition', 'JawPosition', 'SegmentedStructure', 'Patient', 'CBCT', 'Metadata', 'SegmentationMask'];
+const colorMaps = { 'case:kind': new Map(CASE_KINDS.map((k, i) => [k, PALETTE[i % PALETTE.length]])) };
+function colorFor(key, v) {
+  if (key === 'validation') return SEVERITY[v] ?? GRAY;
+  if (key === 'kind' && V.name === 'onto' && KIND[v]) return KIND[v][1];
   if (v === '(none)' || v === '(not defined)') return GRAY;
-  const m = colorMaps[scope] ??= new Map();
+  const m = colorMaps[`${V.name}:${key}`] ??= new Map();
   if (!m.has(v)) m.set(v, PALETTE[m.size % PALETTE.length]);
   return m.get(v);
 }
+const SOLID = new Set(['Tooth', 'Pulp']);  // drawn at their size in the anatomical layout; other structures get a bounding box
+const anatomical = () => V.S.layout === 'anatomical';
+function shapeOf(n) {
+  if (V.name === 'onto') return (KIND[n.kind] ?? KIND.Other)[0];
+  if (n.finding) return 'octa';
+  if (n.kind.endsWith('Position')) return anatomical() && n.xyz ? 'ring' : 'torus';
+  return n.xyz ? 'sphere' : 'cube';  // cube: patient, scan, metadata, mask
+}
+const glyph = (shape, color) => `<span class="gl" style="color:${color}">${GLYPH[shape]}</span>`;
+const kindGlyph = (k, color) => glyph((KIND[k] ?? KIND.Other)[0], color ?? (KIND[k] ?? KIND.Other)[1]);  // an ontology kind
+const nodeGlyph = n => glyph(shapeOf(n), colorFor('kind', n.kind));
 
-// ---------------------------------------------------------------- settings (remembered in this browser)
-const FACETS = [
-  { key: 'kind', label: 'Kind', get: n => [n.kind] },
-  { key: 'branch', label: 'Branch (root class)', get: n => [n.branch] },
-  { key: 'file', label: 'Defined in', get: n => n.files.length ? n.files : ['(not defined)'] },
-  { key: 'ns', label: 'Namespace', get: n => [n.ns] },
-];
-const STORE = 'toothfairy-ontology-viewer';
-function settings(o = {}) {
-  const s = { layout: 'force', colorBy: 'kind', sizeBy: 'links', labels: 'auto', labelText: 'name', hops: 0, hideIsolated: false, ...o };
-  s.hidden = Object.fromEntries(FACETS.map(f => [f.key, new Set(o.hidden?.[f.key] ?? [])]));
-  s.hiddenPreds = new Set(o.hiddenPreds); s.closed = new Set(o.closed);
+// ---------------------------------------------------------------- settings (remembered in this browser, per view)
+function settings(v, o = {}) {
+  const s = { ...v.defaults, ...o };
+  s.hidden = Object.fromEntries(v.facets.map(f => [f.key, new Set(o.hidden?.[f.key] ?? v.defaults.hidden?.[f.key])]));
+  s.hiddenPreds = new Set(o.hiddenPreds ?? v.defaults.hiddenPreds); s.closed = new Set(o.closed);
+  if (!v.facets.some(f => f.key === s.colorBy)) s.colorBy = v.defaults.colorBy;
+  if (!v.layouts.some(([l]) => l === s.layout)) s.layout = v.defaults.layout;
   return s;
 }
-function save() {
-  const plain = { ...S, hidden: Object.fromEntries(Object.entries(S.hidden).map(([k, v]) => [k, [...v]])), hiddenPreds: [...S.hiddenPreds], closed: [...S.closed] };
-  try { localStorage.setItem(STORE, JSON.stringify(plain)); } catch {}
+function save(v = V) {
+  const S = v.S, plain = { ...S, hidden: Object.fromEntries(Object.entries(S.hidden).map(([k, x]) => [k, [...x]])), hiddenPreds: [...S.hiddenPreds], closed: [...S.closed] };
+  try { localStorage.setItem(v.store, JSON.stringify(plain)); } catch {}
 }
-let S;
-try { S = settings(JSON.parse(localStorage.getItem(STORE)) ?? {}); } catch { S = settings(); }
-let D = null, sel = null, query = '', mi = -1, mode = 'graph', sort = { key: 'name', dir: 1 };
-let vis = { nodes: [], links: [] }, visIds = new Set(), hl = null;
-const pinned = new Set();  // nodes navigated to while filtered out: shown anyway until 'unpin' or Reset
+for (const v of Object.values(views)) {
+  try { v.S = settings(v, JSON.parse(localStorage.getItem(v.store)) ?? {}); } catch { v.S = settings(v); }
+  // pinned: nodes navigated to while filtered out, shown anyway until 'unpin' or Reset
+  Object.assign(v, { D: null, sel: null, query: '', mi: -1, mode: 'graph', pinned: new Set(), vis: { nodes: [], links: [] }, visIds: new Set(), hl: null, version: null });
+}
+const linked = new URLSearchParams(location.search).get('case');  // ?case=<name> opens that mouth graph
+if (linked !== null) { views.case.S.case = linked; V = views.case; }
+const qs = (v = V) => v.name === 'case' && v.S.case ? `?case=${encodeURIComponent(v.S.case)}` : '';
 
 // ---------------------------------------------------------------- data
-function prepare(data) {
-  const old = D?.byId;
-  D = { ...data, byId: new Map(data.nodes.map(n => [n.id, n])), out: new Map(), in: new Map() };
+const worst = issues => ['Violation', 'Warning', 'Info'].find(s => issues.some(i => i.severity === s)) ?? 'ok';
+const hay = n => [n.id, n.name, n.qname, n.rlabel, n.kind, n.comment, JSON.stringify(n.attrs), JSON.stringify(n.issues ?? [])].join(' ').toLowerCase();
+function prepare(v, data) {
+  const old = v.D?.byId;
+  const D = v.D = { ...data, byId: new Map(data.nodes.map(n => [n.id, n])), out: new Map(), in: new Map() };
   // s/t keep the triple; source/target are what the graph draws. Domain links are drawn reversed so
   // arrows read domain -> property -> range.
   D.links = data.links.map(l => ({ ...l, s: l.source, t: l.target, ...l.pred === 'rdfs:domain' && { source: l.target, target: l.source } }));
@@ -156,21 +229,26 @@ function prepare(data) {
     if (o) for (const k of ['x', 'y', 'z']) n[k] = o[k];  // keep the layout across live reloads
     n.degree = (D.out.get(n.id)?.length ?? 0) + (D.in.get(n.id)?.length ?? 0);
     n.desc = below(n.id);
-    n._hay = [n.name, n.qname, n.rlabel, n.kind, n.comment, JSON.stringify(n.attrs)].join(' ').toLowerCase();
+    n._hay = hay(n);
   }
-  D.counts = Object.fromEntries(FACETS.map(f => {
-    const c = new Map(); for (const n of D.nodes) for (const x of f.get(n)) c.set(x, (c.get(x) ?? 0) + 1); return [f.key, c];
+  count(v);
+  v.sel = v.sel && D.byId.get(v.sel.id) || null;
+  for (const id of [...v.pinned]) if (!D.byId.has(id)) v.pinned.delete(id);
+}
+function count(v) {
+  v.D.counts = Object.fromEntries(v.facets.map(f => {
+    const c = new Map(); for (const n of v.D.nodes) for (const x of f.get(n)) c.set(x, (c.get(x) ?? 0) + 1); return [f.key, c];
   }));
-  D.predCounts = new Map(); for (const l of D.links) D.predCounts.set(l.pred, (D.predCounts.get(l.pred) ?? 0) + 1);
-  sel = sel && D.byId.get(sel.id) || null;
-  for (const id of [...pinned]) if (!D.byId.has(id)) pinned.delete(id);
+  v.D.predCounts = new Map(); for (const l of v.D.links) v.D.predCounts.set(l.pred, (v.D.predCounts.get(l.pred) ?? 0) + 1);
 }
 
 // ---------------------------------------------------------------- filtering
+const unplaced = n => V.name === 'case' && anatomical() && !n.xyz && (n.kind === 'Tooth' || n.kind === 'ToothPosition');  // not in the mask, no neighbours to place it by: likely missing
 function visible() {
-  let nodes = D.nodes.filter(n => pinned.has(n.id) || FACETS.every(f => f.get(n).some(x => !S.hidden[f.key].has(x))));
+  const S = V.S, sel = V.sel;
+  let nodes = V.D.nodes.filter(n => V.pinned.has(n.id) || !unplaced(n) && V.facets.every(f => f.get(n).some(x => !S.hidden[f.key].has(x))));
   let ids = new Set(nodes.map(n => n.id));
-  let links = D.links.filter(l => !S.hiddenPreds.has(l.pred) && ids.has(l.s) && ids.has(l.t));
+  let links = V.D.links.filter(l => !S.hiddenPreds.has(l.pred) && ids.has(l.s) && ids.has(l.t));
   if (S.hops && sel && ids.has(sel.id)) {
     const keep = new Set([sel.id]);
     for (let h = 0; h < S.hops; h++) { const ring = new Set(keep); for (const l of links) if (ring.has(l.s) || ring.has(l.t)) { keep.add(l.s); keep.add(l.t); } }
@@ -179,71 +257,101 @@ function visible() {
   if (S.hideIsolated) { const deg = new Set(links.flatMap(l => [l.s, l.t])); nodes = nodes.filter(n => deg.has(n.id) || n === sel); }
   return { nodes, links };
 }
-const matches = () => query ? D.nodes.filter(n => n._hay.includes(query)) : [];
+const matches = () => V.query ? V.D.nodes.filter(n => n._hay.includes(V.query)) : [];
 function highlightSet() {
-  if (sel) { const s = new Set([sel.id]); for (const l of vis.links) { if (l.s === sel.id) s.add(l.t); if (l.t === sel.id) s.add(l.s); } return s; }
-  return query ? new Set(matches().map(n => n.id)) : null;
+  const sel = V.sel;
+  if (sel) { const s = new Set([sel.id]); for (const l of V.vis.links) { if (l.s === sel.id) s.add(l.t); if (l.t === sel.id) s.add(l.s); } return s; }
+  return V.query ? new Set(matches().map(n => n.id)) : null;
 }
 
 // ---------------------------------------------------------------- 3D
-// one geometry per shape and one material per (colour, dimmed, wireframe): cheap for thousands of nodes.
+// one geometry per shape and one material per (colour, opacity, type): cheap for thousands of nodes.
 // The graph disposes the objects of nodes it removes; shared ones must survive that.
 const shared = o => Object.assign(o, { dispose() {} });
 const GEOM = {
   sphere: new THREE.SphereGeometry(1, 16, 12), cube: new THREE.BoxGeometry(1.5, 1.5, 1.5), cylinder: new THREE.CylinderGeometry(.75, .75, 1.8, 14),
   octa: new THREE.OctahedronGeometry(1.3), tetra: new THREE.TetrahedronGeometry(1.45), dodeca: new THREE.DodecahedronGeometry(1.2),
   cone: new THREE.ConeGeometry(1, 1.9, 14), torus: new THREE.TorusGeometry(1, .38, 8, 24),
+  ring: new THREE.TorusGeometry(1, .06, 8, 32).rotateX(Math.PI / 2), box: new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)),
 };
 Object.values(GEOM).forEach(shared);
 const mats = new Map();
-function mat(color, dim, wire) {
-  const k = `${color}${dim}${wire}`;
-  if (!mats.has(k)) mats.set(k, shared(new THREE.MeshLambertMaterial({ color, wireframe: wire, transparent: true, opacity: dim ? .1 : .92 })));
+function mat(color, opacity, type = 'solid') {  // type: solid, wire or line
+  const k = `${color}|${opacity}|${type}`;
+  if (!mats.has(k)) mats.set(k, shared(type === 'line' ? new THREE.LineBasicMaterial({ color, transparent: true, opacity })
+    : new THREE.MeshLambertMaterial({ color, wireframe: type === 'wire', transparent: true, opacity })));
   return mats.get(k);
 }
-const facetValue = n => FACETS.find(f => f.key === S.colorBy).get(n)[0];
-const labelOf = n => S.labelText === 'qname' ? n.qname : S.labelText === 'label' ? n.rlabel : n.name;
-const labelMode = () => S.labels === 'auto' ? (vis.nodes.length <= 250 ? 'all' : 'selection') : S.labels;
+const facetValue = n => V.facets.find(f => f.key === V.S.colorBy).get(n)[0];
+const labelOf = n => V.name === 'case' || V.S.labelText === 'name' ? n.name : V.S.labelText === 'qname' ? n.qname : n.rlabel;
+const labelMode = () => V.S.labels === 'auto' ? (V.vis.nodes.length <= 250 ? 'all' : 'selection') : V.S.labels;
 function radius(n) {
+  if (V.name === 'case') {  // a tooth or pulp: the sphere of its volume, at half scale so neighbours do not overlap
+    if (anatomical() && n.vol && SOLID.has(n.kind)) return Math.max(1.5, Math.cbrt(n.vol * 3 / (4 * Math.PI)));
+    return n.kind === 'Patient' ? 5 : SOLID.has(n.kind) ? 2.5 : 3;
+  }
   const base = n.kind === 'Class' ? 4 : n.kind === 'Property shape' ? 2.2 : 3;
-  const v = S.sizeBy === 'links' ? n.degree : S.sizeBy === 'descendants' ? n.desc : 0;
+  const v = V.S.sizeBy === 'links' ? n.degree : V.S.sizeBy === 'descendants' ? n.desc : 0;
   return base * (1 + Math.log10(1 + v) * .5);
 }
+function labelY(n) {  // above the node; in the anatomical case view a tooth is labelled on its biting side (above a lower
+  // tooth, below an upper one) and its pulp, which sits inside it, on the root side of the tooth, so the two never overlap
+  if (V.name !== 'case' || !anatomical() || !n.fdi.length || (n.kind !== 'Tooth' && n.kind !== 'Pulp')) return n.__r * 1.5 + 3;
+  const bite = n.fdi[0] < 30 ? -1 : 1;
+  if (n.kind === 'Tooth') return bite * (n.__r * 1.5 + 3);
+  const t = n.xyz && V.D.nodes.find(t => t.kind === 'Tooth' && t.fdi[0] === n.fdi[0] && t.xyz);
+  return t ? t.xyz[1] - n.xyz[1] - bite * (radius(t) * 1.5 + 3) : -bite * (n.__r * 1.5 + 3);
+}
 function styleNode(n, labels) {
-  const on = !hl || hl.has(n.id), show = labels === 'all' || (labels === 'selection' && !!hl && on);
-  n.__mesh.material = mat(n.__color, !on, n.kind === 'Undeclared');
+  const on = !V.hl || V.hl.has(n.id), show = labels === 'all' || (labels === 'selection' && !!V.hl && on), k = on ? 1 : .12;
+  n.__mesh.material = mat(n.__color, (n.est ? .35 : .92) * k, n.kind === 'Undeclared' ? 'wire' : 'solid');
+  if (n.__box) n.__box.material = mat(n.__color, .35 * k, 'line');
+  if (n.__halo) n.__halo.material = mat(SEVERITY[n.validation] ?? GRAY, .5 * k, 'wire');
   if (show && !n.__label) {  // labels are created only when first shown
-    const s = new SpriteText(labelOf(n), 4.5, '#e2e8f0');
+    const s = new SpriteText(labelOf(n), V.name === 'case' && n.kind === 'Pulp' ? 3.5 : 4.5, '#e2e8f0');
     Object.assign(s, { strokeWidth: 1, strokeColor: '#0b1020', fontWeight: '600' });
     Object.assign(s.material, { transparent: true, depthWrite: false });
-    s.position.y = n.__r * 1.5 + 3;
+    s.position.y = labelY(n);
     n.__obj.add(s); n.__label = s;
   }
   if (n.__label) { n.__label.visible = show; n.__label.material.opacity = on ? 1 : .15; }
 }
 function nodeObject(n) {
-  n.__obj = new THREE.Group(); n.__r = radius(n); n.__color = colorFor(S.colorBy, facetValue(n)); n.__label = null;
-  n.__mesh = new THREE.Mesh(GEOM[(KIND[n.kind] ?? KIND.Other)[0]]);
-  n.__mesh.scale.setScalar(n.__r);
+  const shape = shapeOf(n);
+  n.__obj = new THREE.Group(); n.__r = radius(n); n.__color = colorFor(V.S.colorBy, facetValue(n)); n.__label = n.__box = n.__halo = null;
+  n.__mesh = new THREE.Mesh(GEOM[shape]);
+  n.__mesh.scale.setScalar(shape === 'ring' ? 7 : n.__r);
   n.__obj.add(n.__mesh);
+  if (anatomical() && n.box && !SOLID.has(n.kind)) {  // bounding box of a bone, canal, sinus or restoration
+    const [x0, y0, z0, x1, y1, z1] = n.box;
+    n.__box = new THREE.LineSegments(GEOM.box);
+    n.__box.scale.set(x1 - x0, y1 - y0, z1 - z0);
+    n.__box.position.set((x0 + x1) / 2 - n.xyz[0], (y0 + y1) / 2 - n.xyz[1], (z0 + z1) / 2 - n.xyz[2]);
+    n.__obj.add(n.__box);
+  }
+  if (n.issues?.length) {  // halo in the colour of the worst SHACL result
+    n.__halo = new THREE.Mesh(GEOM.sphere);
+    n.__halo.scale.setScalar(n.__r * 1.8);
+    n.__obj.add(n.__halo);
+  }
   styleNode(n, labelMode());
   return n.__obj;
 }
-const incident = l => sel && (l.s === sel.id || l.t === sel.id);
+const incident = l => V.sel && (l.s === V.sel.id || l.t === V.sel.id);
 const predColor = l => colorFor('pred', l.pred);
 function linkColor(l) {
-  if (sel) return incident(l) ? predColor(l) : DIM;
-  if (hl && !(hl.has(l.s) && hl.has(l.t))) return DIM;
+  if (V.sel) return incident(l) ? predColor(l) : DIM;
+  if (V.hl && !(V.hl.has(l.s) && V.hl.has(l.t))) return DIM;
   return predColor(l);
 }
 
 const graph = new ForceGraph3D($('#graph'), { controlType: 'orbit' })
   .backgroundColor('#0b1020').showNavInfo(false).warmupTicks(40).cooldownTime(6000)
-  .nodeLabel(n => `<div class="tip"><b>${esc(labelOf(n))}</b><br>${esc(n.kind)}</div>`)
+  .nodeLabel(n => `<div class="tip"><b>${esc(labelOf(n))}</b><br>${esc(n.kind)}${n.issues?.length ? `<br>${esc(n.validation)}: ${n.issues.length} SHACL result(s)` : ''}</div>`)
   .linkLabel(l => `<div class="tip">${esc(l.pred)}</div>`)
   .linkOpacity(.55)
-  // arrowheads only on domain/range links; the selected node's links also carry particles in the drawn direction
-  .linkDirectionalArrowLength(l => l.pred === 'rdfs:domain' || l.pred === 'rdfs:range' ? 7 : 0).linkDirectionalArrowRelPos(1)
+  // arrowheads on every case link and on ontology domain/range links; the selected node's links also carry particles
+  .linkDirectionalArrowLength(l => V.name === 'case' ? 3.5 : l.pred === 'rdfs:domain' || l.pred === 'rdfs:range' ? 7 : 0).linkDirectionalArrowRelPos(1)
   .nodeVal(n => (radius(n) / 4) ** 3)  // tells the graph each node's size, so arrowheads stop at its surface
   .linkDirectionalParticleWidth(1.8).linkDirectionalParticleSpeed(.006)
   .onNodeClick(n => select(n, true))
@@ -255,26 +363,58 @@ graph.d3Force('gravity', gravity(.04)).d3Force('charge').distanceMax(220);
 graph.d3Force('link').distance(45);
 new ResizeObserver(([e]) => e.contentRect.width && graph.width(e.contentRect.width).height(e.contentRect.height)).observe($('#graph'));
 let fitPending = false;
-const fitNow = () => graph.zoomToFit(600, 30);
+const fitNow = () => graph.zoomToFit(600, 30, n => !anatomical() || !!n.xyz);  // anatomical: fit the mouth, not the floating records
 const fit = () => { fitPending = true; setTimeout(fitNow, 700); };
 graph.onEngineStop(() => { if (fitPending) { fitPending = false; fitNow(); } });
 
 const rebuild = () => graph.nodeThreeObject(n => nodeObject(n));
 function restyle() {
-  hl = highlightSet();
+  V.hl = highlightSet();
   const labels = labelMode();
-  for (const n of vis.nodes) if (n.__mesh) styleNode(n, labels);
+  for (const n of V.vis.nodes) if (n.__mesh) styleNode(n, labels);
   graph.linkColor(l => linkColor(l)).linkWidth(l => incident(l) ? 1.6 : .8)  // new functions: the graph only re-applies changed accessors
     .linkDirectionalParticles(l => incident(l) ? 3 : 0).linkDirectionalParticleColor(l => predColor(l));
 }
+function fixNodes() {  // anatomical layout: structures stay at their centroids, the rest floats
+  for (const n of V.D.nodes) {
+    if (anatomical() && n.xyz) [n.fx, n.fy, n.fz] = n.xyz;
+    else { delete n.fx; delete n.fy; delete n.fz; }
+  }
+}
 function applyLayout() {
-  graph.dagMode({ tree: 'bu', radial: 'radialin' }[S.layout] ?? null).dagLevelDistance(S.layout === 'radial' ? 45 : 40);
+  graph.dagMode({ tree: 'bu', radial: 'radialin' }[V.S.layout] ?? null).dagLevelDistance(V.S.layout === 'radial' ? 45 : 40);
+  fixNodes(); renderFrame();
+}
+// image frame (case view, anatomical layout): arrows from the image origin, voxel (0, 0, 0), towards increasing i, j, k,
+// drawn where the anatomy says they point and labelled with the header's direction; the header bar shows both codes
+const frame = new THREE.Group(), AXIS_COLORS = ['#ef4444', '#22c55e', '#3b82f6'];
+graph.scene().add(frame);
+const mismatch = F => [...F.anatomy].some((c, k) => c !== '?' && c !== F.orientation[k]);
+function renderFrame() {
+  const F = V.name === 'case' ? V.D?.frame : null;
+  frame.traverse(o => { o.material?.map?.dispose(); o.material?.dispose(); });  // shared materials ignore dispose()
+  frame.clear();
+  if (V.name === 'case') $('#sources').innerHTML = F ? `orientation <b>${esc(F.orientation)}</b> (header) · <b style="color:${mismatch(F) ? 'var(--bad)' : 'inherit'}">${esc(F.anatomy)}</b> (anatomy)` : '';
+  frame.visible = !!F && anatomical();
+  if (!frame.visible) return;
+  const o = new THREE.Vector3(...F.origin), text = (t, size, color, at) => {
+    const s = new SpriteText(t, size, color);
+    Object.assign(s, { strokeWidth: 1, strokeColor: '#0b1020', fontWeight: '600' }); s.position.copy(at); frame.add(s);
+  };
+  F.axes.forEach((a, k) => {
+    const d = new THREE.Vector3(...a.end).sub(o), len = d.length(), seen = F.anatomy[k], said = F.orientation[k];
+    frame.add(new THREE.ArrowHelper(d.normalize(), o, len, AXIS_COLORS[k], 7, 4));
+    text(`${a.name} → ${said}${seen !== '?' && seen !== said ? ` (anatomy: ${seen})` : ''}`, 5, AXIS_COLORS[k], o.clone().addScaledVector(d, len + 9));
+  });
+  const dot = new THREE.Mesh(GEOM.sphere, mat('#e2e8f0', .9));
+  dot.scale.setScalar(2); dot.position.copy(o); frame.add(dot);
+  text('origin (0, 0, 0)', 4, '#e2e8f0', o.clone().add(new THREE.Vector3(0, -7, 0)));
 }
 function refresh() {
-  vis = visible(); visIds = new Set(vis.nodes.map(n => n.id)); hl = highlightSet();
-  graph.graphData({ nodes: vis.nodes, links: vis.links });
-  restyle(); renderStats();
-  if (mode === 'table') renderTable();
+  V.vis = visible(); V.visIds = new Set(V.vis.nodes.map(n => n.id)); V.hl = highlightSet();
+  graph.graphData({ nodes: V.vis.nodes, links: V.vis.links });
+  restyle(); renderStats(); renderChart(); renderFrame();
+  if (V.mode === 'table') renderTable();
 }
 function flyTo(n) {
   const go = () => {
@@ -285,50 +425,53 @@ function flyTo(n) {
   n.x === undefined ? setTimeout(go, 500) : go();
 }
 function select(n, fly) {
-  if (!D) return;
-  const wasHidden = n && !visIds.has(n.id);
-  if (wasHidden) pinned.add(n.id);
-  sel = n ?? null;
+  if (!V.D) return;
+  const wasHidden = n && !V.visIds.has(n.id);
+  if (wasHidden) V.pinned.add(n.id);
+  V.sel = n ?? null;
   if (wasHidden) renderSide();
-  if (wasHidden || S.hops) refresh(); else { restyle(); if (mode === 'table') renderTable(); }
+  if (wasHidden || V.S.hops) refresh(); else { restyle(); renderChart(); if (V.mode === 'table') renderTable(); }
   renderDetails(); renderStats();
-  if (n && fly && mode === 'graph') flyTo(n);
+  if (n && fly && V.mode === 'graph') flyTo(n);
 }
 
 // ---------------------------------------------------------------- left panel
 function renderSide() {
+  const S = V.S, D = V.D, onto = V.name === 'onto';
   const opt = (vals, cur) => vals.map(([v, t]) => `<option value="${esc(v)}" ${v == cur ? 'selected' : ''}>${esc(t)}</option>`).join('');
-  const block = (key, label, counts, scope) => {
+  const block = (key, label, counts, scope, byName) => {
     const hidden = key === '@pred' ? S.hiddenPreds : S.hidden[key];
-    const rows = [...counts].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(b[0])).map(([v, c]) => `
+    const rows = [...counts].sort((a, b) => (byName ? 0 : b[1] - a[1]) || String(a[0]).localeCompare(b[0])).map(([v, c]) => `
       <label class="row" title="${esc(v)}"><input type="checkbox" data-f="${esc(key)}" data-v="${esc(v)}" ${hidden.has(v) ? '' : 'checked'}>
-        ${key === 'kind' ? glyph(v, scope ? undefined : GRAY) : scope ? `<i class="sw" style="background:${colorFor(scope, v)}"></i>` : ''}
+        ${key === 'kind' && onto ? kindGlyph(v, scope ? undefined : GRAY) : scope ? `<i class="sw" style="background:${colorFor(scope, v)}"></i>` : ''}
         <span class="v">${esc(v)}</span><a class="only" data-only="${esc(key)}" data-v="${esc(v)}">only</a><span class="ct">${c}</span></label>`).join('');
     return `<details class="facet" data-key="${esc(key)}" ${S.closed.has(key) ? '' : 'open'}><summary>${esc(label)}
       <span class="acts"><a data-all="${esc(key)}">all</a><a data-none="${esc(key)}">none</a></span></summary>${rows}</details>`;
   };
   $('#side').innerHTML = `
     <div class="ctl">
-      <label for="layout">Layout</label><select id="layout">${opt([['force', 'force'], ['tree', 'tree (roots on top)'], ['radial', 'radial']], S.layout)}</select>
-      <label for="colorBy">Colour by</label><select id="colorBy">${opt(FACETS.map(f => [f.key, f.label]), S.colorBy)}</select>
-      <label for="sizeBy">Size by</label><select id="sizeBy">${opt([['uniform', 'uniform'], ['links', 'number of links'], ['descendants', 'subclasses + instances']], S.sizeBy)}</select>
+      <label for="layout">Layout</label><select id="layout">${opt(V.layouts, S.layout)}</select>
+      <label for="colorBy">Colour by</label><select id="colorBy">${opt(V.facets.map(f => [f.key, f.label]), S.colorBy)}</select>
+      ${onto ? `<label for="sizeBy">Size by</label><select id="sizeBy">${opt([['uniform', 'uniform'], ['links', 'number of links'], ['descendants', 'subclasses + instances']], S.sizeBy)}</select>` : ''}
       <label for="labels">Labels</label><select id="labels">${opt([['auto', 'auto (all up to 250 nodes)'], ['all', 'all'], ['selection', 'selection only'], ['none', 'none']], S.labels)}</select>
-      <label for="labelText">Label text</label><select id="labelText">${opt([['name', 'local name'], ['qname', 'prefixed name'], ['label', 'rdfs:label']], S.labelText)}</select>
+      ${onto ? `<label for="labelText">Label text</label><select id="labelText">${opt([['name', 'local name'], ['qname', 'prefixed name'], ['label', 'rdfs:label']], S.labelText)}</select>` : ''}
       <label for="hops">Isolate</label><select id="hops">${opt([[0, 'off'], [1, 'selection + 1 hop'], [2, 'selection + 2 hops'], [3, 'selection + 3 hops']], S.hops)}</select>
       <label class="wide"><input type="checkbox" id="isolated" ${S.hideIsolated ? 'checked' : ''}> hide nodes without visible links</label>
     </div>
     <button id="reset" class="full">Reset filters and options</button>
-    ${pinned.size ? `<div class="note">${pinned.size} node(s) you navigated to are shown despite the filters <a class="link" data-unpin="1">unpin</a></div>` : ''}
-    <div class="note">Untick to hide, <em>only</em> to keep one value. Shape = kind, colour = "Colour by".</div>
-    ${FACETS.map(f => block(f.key, f.label, D.counts[f.key], f.key === S.colorBy ? f.key : null)).join('')}
+    ${V.pinned.size ? `<div class="note">${V.pinned.size} node(s) you navigated to are shown despite the filters <a class="link" data-unpin="1">unpin</a></div>` : ''}
+    <div class="note">Untick to hide, <em>only</em> to keep one value. ${onto ? 'Shape = kind, colour = "Colour by".'
+      : `● structure (faint: tooth not in the mask, placed along the arch; left out when its jaw has no teeth to place it by) &nbsp;◆ finding &nbsp;◯ position &nbsp;■ record.
+         Lines around a structure are its bounding box; a halo marks SHACL results. Segments, pulps and positions start hidden.`}</div>
+    ${V.facets.map(f => block(f.key, f.label, D.counts[f.key], f.key === S.colorBy ? f.key : null, f.byName)).join('')}
     ${block('@pred', 'Links (predicate)', D.predCounts, 'pred')}`;
 }
-const hiddenSet = key => key === '@pred' ? S.hiddenPreds : S.hidden[key];
-const facetValues = key => [...(key === '@pred' ? D.predCounts : D.counts[key]).keys()];
+const hiddenSet = key => key === '@pred' ? V.S.hiddenPreds : V.S.hidden[key];
+const facetValues = key => [...(key === '@pred' ? V.D.predCounts : V.D.counts[key]).keys()];
 $('#side').addEventListener('change', e => {
-  const t = e.target;
+  const t = e.target, S = V.S;
   if (t.dataset.f) { const set = hiddenSet(t.dataset.f); t.checked ? set.delete(t.dataset.v) : set.add(t.dataset.v); refresh(); }
-  else if (t.id === 'layout') { S.layout = t.value; applyLayout(); graph.d3ReheatSimulation(); fit(); }
+  else if (t.id === 'layout') { S.layout = t.value; applyLayout(); rebuild(); refresh(); graph.d3ReheatSimulation(); fit(); }  // refresh: unplaced teeth
   else if (t.id === 'colorBy') { S.colorBy = t.value; renderSide(); rebuild(); }
   else if (t.id === 'sizeBy') { S.sizeBy = t.value; rebuild(); }
   else if (t.id === 'labels') { S.labels = t.value; restyle(); }
@@ -339,10 +482,10 @@ $('#side').addEventListener('change', e => {
 });
 $('#side').addEventListener('click', e => {
   if (e.target.id === 'reset') {
-    S = settings(); pinned.clear(); save();
+    V.S = settings(V, { case: V.S.case }); V.pinned.clear(); save();
     renderSide(); applyLayout(); rebuild(); refresh(); return fit();
   }
-  if (e.target.closest('[data-unpin]')) { pinned.clear(); renderSide(); return refresh(); }
+  if (e.target.closest('[data-unpin]')) { V.pinned.clear(); renderSide(); return refresh(); }
   const a = e.target.closest('[data-all],[data-none],[data-only]');
   if (!a) return;
   e.preventDefault();
@@ -354,79 +497,154 @@ $('#side').addEventListener('click', e => {
 });
 $('#side').addEventListener('toggle', e => {
   const k = e.target.dataset?.key;
-  if (k) { e.target.open ? S.closed.delete(k) : S.closed.add(k); save(); }
+  if (k) { e.target.open ? V.S.closed.delete(k) : V.S.closed.add(k); save(); }
 }, true);
 
+// ---------------------------------------------------------------- dental chart (case view)
+const UPPER = [18, 17, 16, 15, 14, 13, 12, 11, 21, 22, 23, 24, 25, 26, 27, 28], LOWER = [48, 47, 46, 45, 44, 43, 42, 41, 31, 32, 33, 34, 35, 36, 37, 38];
+const REL = { aboutStructure: 'on', supportTooth: 'supports', replacesTooth: 'replaces' };  // finding -> tooth links
+const ABBR = { Crown: 'Cr', Bridge: 'Br', Implant: 'Im', SegmentedStructure: 'Seg' };
+function teethText(n) {  // "on 27", "supports 25, 27 · replaces 26"; a tooth's own FDI number
+  if (!n.finding) return n.fdi.join(', ');
+  const m = new Map();
+  for (const l of V.D.out.get(n.id) ?? []) if (REL[l.pred]) for (const f of V.D.byId.get(l.t)?.fdi ?? []) push(m, REL[l.pred], f);
+  return [...m].map(([r, fs]) => `${r} ${fs.join(', ')}`).join(' · ');
+}
+const badge = (n, rel) => `<button class="badge ${rel ?? ''} ${V.sel === n ? 'sel' : ''}" data-id="${esc(n.id)}" style="--c:${colorFor('kind', n.kind)}"
+  title="${esc(`${n.name} (${n.id})${rel ? `: ${rel} this tooth` : ''}`)}">${esc(rel ? ABBR[n.kind] ?? n.kind.slice(0, 3) : n.name)}</button>`;
+function renderChart() {
+  const el = $('#chart');
+  el.hidden = V.name !== 'case' || !V.D;
+  if (el.hidden) return;
+  const at = new Map(), other = [];
+  for (const n of V.vis.nodes) if (n.finding) {
+    const rels = (V.D.out.get(n.id) ?? []).filter(l => REL[l.pred] && V.D.byId.get(l.t)?.fdi.length);
+    rels.length ? rels.forEach(l => push(at, V.D.byId.get(l.t).fdi[0], [n, REL[l.pred]])) : other.push(n);
+  }
+  const teeth = new Map(V.D.nodes.filter(n => n.kind === 'Tooth' && n.fdi.length).map(n => [n.fdi[0], n]));
+  const bad = new Set(V.D.nodes.filter(n => n.issues?.length).flatMap(n => n.fdi));
+  const cell = f => {
+    const t = teeth.get(f);
+    return `<div class="cell ${t?.vol ? 'tooth' : ''} ${bad.has(f) ? 'bad' : ''} ${t && V.sel === t ? 'sel' : ''}" ${t ? `data-id="${esc(t.id)}"` : ''}
+      title="${esc(t ? `${t.name}${t.vol ? '' : ': not in the mask'}` : `${f}: no tooth node`)}"><span class="num">${f}</span>${(at.get(f) ?? []).map(([n, rel]) => badge(n, rel)).join('')}</div>`;
+  };
+  el.innerHTML = `<div class="arch">${UPPER.map(cell).join('')}</div><div class="arch">${LOWER.map(cell).join('')}</div>
+    ${other.length ? `<div class="other">${other.map(n => badge(n)).join('')}</div>` : ''}
+    <div class="legend">patient's right on the left · bright cell = tooth in the mask · badge filled = on the tooth, outlined = supported by it,
+      dashed = replaces it · below the chart: findings tied to no tooth · amber border = SHACL result · follows the filters</div>`;
+}
+$('#chart').addEventListener('click', e => { const t = e.target.closest('[data-id]'); if (t) select(V.D.byId.get(t.dataset.id), true); });
+
 // ---------------------------------------------------------------- table
-const COLS = [['name', 'Term'], ['kind', 'Kind'], ['branch', 'Branch'], ['files', 'Defined in'], ['degree', 'Links', 'num'], ['desc', 'Below', 'num'], ['comment', 'Description', 'long']];
+const cellValue = (n, k) => k === 'name' ? labelOf(n) : k === 'files' ? n.files.join(', ') : k === 'teeth' ? teethText(n) : n[k] ?? '';
 function renderTable() {
-  const { key, dir } = sort, i = COLS.findIndex(c => c[0] === key);
-  let rows = vis.nodes;
-  if (query) rows = rows.filter(n => n._hay.includes(query));
-  rows = rows.map(n => [n, COLS.map(([k]) => k === 'name' ? labelOf(n) : k === 'files' ? n.files.join(', ') : n[k] ?? '')]);
+  const cols = V.cols, { key, dir } = V.sort, i = cols.findIndex(c => c[0] === key);
+  let rows = V.vis.nodes;
+  if (V.query) rows = rows.filter(n => n._hay.includes(V.query));
+  rows = rows.map(n => [n, cols.map(([k]) => cellValue(n, k))]);
   rows.sort((a, b) => dir * (typeof a[1][i] === 'number' ? a[1][i] - b[1][i] : String(a[1][i]).localeCompare(String(b[1][i]), undefined, { numeric: true })));
-  $('#table').innerHTML = `<table><thead><tr>${COLS.map(([k, t]) => `<th data-sort="${k}">${esc(t)}${k === key ? (dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}</tr></thead>
-    <tbody>${rows.map(([n, vals]) => `<tr data-id="${esc(n.id)}" class="${sel === n ? 'sel' : ''}">${vals.map((v, j) =>
-      `<td class="${COLS[j][2] ?? ''}">${j === 1 ? glyph(v) + ' ' : ''}${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table>
+  $('#table').innerHTML = `<table><thead><tr>${cols.map(([k, t]) => `<th data-sort="${k}">${esc(t)}${k === key ? (dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}</tr></thead>
+    <tbody>${rows.map(([n, vals]) => `<tr data-id="${esc(n.id)}" class="${V.sel === n ? 'sel' : ''}">${vals.map((v, j) =>
+      `<td class="${cols[j][2] ?? ''}">${j === 1 ? nodeGlyph(n) + ' ' : ''}${esc(typeof v === 'number' && !Number.isInteger(v) ? v.toFixed(1) : v)}</td>`).join('')}</tr>`).join('')}</tbody></table>
     ${rows.length ? '' : '<p class="sub" style="padding:10px">No rows match the filters.</p>'}`;
 }
 $('#table').addEventListener('click', e => {
   const th = e.target.closest('th');
-  if (th) { sort = { key: th.dataset.sort, dir: sort.key === th.dataset.sort ? -sort.dir : 1 }; return renderTable(); }
-  const tr = e.target.closest('tr[data-id]'); if (tr) select(D.byId.get(tr.dataset.id));
+  if (th) { V.sort = { key: th.dataset.sort, dir: V.sort.key === th.dataset.sort ? -V.sort.dir : 1 }; return renderTable(); }
+  const tr = e.target.closest('tr[data-id]'); if (tr) select(V.D.byId.get(tr.dataset.id));
 });
 
 // ---------------------------------------------------------------- details (right panel)
 const chip = id => {
-  const n = D.byId.get(id);
-  return `<button class="chip" data-id="${esc(id)}" style="--c:${n ? colorFor(S.colorBy, facetValue(n)) : GRAY}">${n ? glyph(n.kind) : ''} ${esc(n ? labelOf(n) : id)}</button>`;
+  const n = V.D.byId.get(id);
+  return `<button class="chip" data-id="${esc(id)}" style="--c:${n ? colorFor(V.S.colorBy, facetValue(n)) : GRAY}">${n ? nodeGlyph(n) : ''} ${esc(n ? labelOf(n) : id)}</button>`;
 };
+const issues = n => n.issues?.length ? `<h3>SHACL results (${n.issues.length})</h3>${n.issues.map(i => `<div class="issue" style="--c:${SEVERITY[i.severity] ?? GRAY}">
+  <b>${esc(i.severity)}</b>${i.path ? ` <code>${esc(i.path)}</code>` : ''}<br>${esc(i.message)}</div>`).join('')}` : '';
 function relations(n) {
   const group = (list, side) => { const m = new Map(); for (const l of list ?? []) push(m, l.pred, l[side]); return m; };
   let h = '';
-  for (const [p, ids] of group(D.out.get(n.id), 't')) h += `<div class="rel"><span class="pred">${esc(p)} →</span>${ids.map(chip).join('')}</div>`;
-  for (const [p, ids] of group(D.in.get(n.id), 's')) h += `<div class="rel"><span class="pred">← ${esc(p)}</span>${ids.map(chip).join('')}</div>`;
+  for (const [p, ids] of group(V.D.out.get(n.id), 't')) h += `<div class="rel"><span class="pred">${esc(p)} →</span>${ids.map(chip).join('')}</div>`;
+  for (const [p, ids] of group(V.D.in.get(n.id), 's')) h += `<div class="rel"><span class="pred">← ${esc(p)}</span>${ids.map(chip).join('')}</div>`;
   return h ? `<h3>Relations</h3>${h}` : '';
 }
 function renderDetails() {
-  const n = sel, el = $('#details');
-  if (!D) return;
-  if (!n) { el.innerHTML = overview(); return; }
+  const n = V.sel, el = $('#details'), onto = V.name === 'onto';
+  if (!V.D) return;
+  if (!n) { el.innerHTML = onto ? ontoOverview() : caseOverview(); return; }
   const blank = n.id.startsWith('_:');
-  let h = `<h2>${esc(labelOf(n))}</h2><div class="sub">${glyph(n.kind)} ${esc(n.kind)} · <code>${esc(n.qname)}</code>${visIds.has(n.id) ? '' : ' · <em>hidden by filters</em>'}</div>`;
+  const kind = onto ? esc(n.kind) : `<a class="link" style="margin:0" data-term="${esc(n.kind)}" title="Show this class in the ontology">${esc(n.kind)}</a>`;
+  let h = `<h2>${esc(labelOf(n))}</h2><div class="sub">${nodeGlyph(n)} ${kind} · <code>${esc(onto ? n.qname : n.id)}</code>${V.visIds.has(n.id) ? '' : ' · <em>hidden by filters</em>'}</div>`;
   if (n.comment) h += `<p class="comment">${esc(n.comment)}</p>`;
-  h += `<dl><dt>${blank ? 'node' : 'IRI'}</dt><dd>${blank ? 'blank node' : esc(n.id)}</dd>
-    <dt>defined in</dt><dd>${esc(n.files.join(', ') || 'nowhere: only referenced')}</dd><dt>branch</dt><dd>${esc(n.branch)}</dd>
-    ${n.rlabel !== n.name ? `<dt>rdfs:label</dt><dd>${esc(n.rlabel)}</dd>` : ''}
+  const rows = onto
+    ? [[blank ? 'node' : 'IRI', blank ? 'blank node' : n.id], ['defined in', n.files.join(', ') || 'nowhere: only referenced'], ['branch', n.branch],
+       ...(n.rlabel !== n.name ? [['rdfs:label', n.rlabel]] : [])]
+    : [['IRI', n.iri], ...(n.fdi.length ? [['teeth', teethText(n)]] : []), ...(n.vol ? [['volume', `${n.vol.toFixed(1)} mm³`]] : []),
+       ...(n.est ? [['position', 'estimated: not in the mask, placed between its neighbours along the arch']] : []), ['validation', n.validation]];
+  h += `<dl>${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}
     ${Object.entries(n.attrs).map(([k, vs]) => `<dt>${esc(k)}</dt><dd>${vs.map(esc).join('<br>')}</dd>`).join('')}</dl>`;
-  el.innerHTML = h + relations(n);
+  el.innerHTML = h + issues(n) + relations(n);
 }
-function overview() {
-  const und = D.nodes.filter(n => n.kind === 'Undeclared');
+function ontoOverview() {
+  const D = V.D, und = D.nodes.filter(n => n.kind === 'Undeclared');
   return `<h2>Ontology</h2><div class="sub">${D.sources.map(esc).join(' + ')} · ${D.nodes.length} nodes · ${D.links.length} links</div>
-    <p>Select a node in the graph, the table or with search to see its attributes and relations. The view reloads by itself when a TTL file changes.</p>
-    <h3>Kinds</h3><dl>${[...D.counts.kind].sort((a, b) => b[1] - a[1]).map(([k, c]) => `<dt>${glyph(k)} ${esc(k)}</dt><dd>${c}</dd>`).join('')}</dl>
+    <p>Select a node in the graph, the table or with search to see its attributes and relations. The view reloads by itself when a TTL file changes.
+      ${cases.length ? 'The <em>Case</em> tab shows the parsed mouth graphs.' : ''}</p>
+    <h3>Kinds</h3><dl>${[...D.counts.kind].sort((a, b) => b[1] - a[1]).map(([k, c]) => `<dt>${kindGlyph(k)} ${esc(k)}</dt><dd>${c}</dd>`).join('')}</dl>
     ${und.length ? `<h3>Referenced but not defined (${und.length})</h3><p class="sub">Typos, or terms from another vocabulary.</p>${und.map(n => chip(n.id)).join('')}` : ''}`;
 }
-$('#details').addEventListener('click', e => { const t = e.target.closest('[data-id]'); if (t) select(D.byId.get(t.dataset.id), true); });
+function caseOverview() {
+  const D = V.D, flagged = D.nodes.filter(n => n.issues?.length), bySeverity = new Map();
+  for (const n of flagged) for (const i of n.issues) bySeverity.set(i.severity, (bySeverity.get(i.severity) ?? 0) + 1);
+  const restorations = D.nodes.filter(n => n.finding && n.kind !== 'SegmentedStructure'), missing = D.nodes.filter(n => n.kind === 'Tooth' && !n.vol);
+  const check = D.shaclError ? `<p class="sub" style="color:var(--bad)">${esc(D.shaclError)}</p>` : !D.validated ? '<p class="sub">validating…</p>'
+    : flagged.length ? `<dl>${[...bySeverity].map(([s, c]) => `<dt style="color:${SEVERITY[s] ?? GRAY}">${esc(s)}</dt><dd>${c}</dd>`).join('')}</dl>${flagged.map(n => chip(n.id)).join('')}`
+    : '<p class="sub">Conforms: no violations or warnings.</p>';
+  return `<h2>${esc(D.case)}</h2><div class="sub">${D.sources.map(esc).join(' + ')} · ${D.nodes.length} nodes · ${D.links.length} links</div>
+    <p>Click a node, a chart cell, a badge or a table row. The anatomical layout puts each segmented structure and restoration at its centroid,
+      seen from the front (patient's right on the left); the other nodes float next to what they link to. ‹ › or [ ] step through the cases.</p>
+    ${D.frame ? frameOverview(D.frame) : ''}
+    <h3>SHACL validation</h3>${check}
+    <h3>Restorations (${restorations.length})</h3>${restorations.map(n => chip(n.id)).join('') || '<p class="sub">None.</p>'}
+    <h3>Teeth not in the mask (${missing.length})</h3>${missing.map(n => chip(n.id)).join('') || '<p class="sub">None.</p>'}`;
+}
+const WORD = { L: 'left', R: 'right', A: 'anterior', P: 'posterior', S: 'superior', I: 'inferior' }, OPPOSITE = { L: 'R', R: 'L', A: 'P', P: 'A', S: 'I', I: 'S' };
+function frameOverview(F) {
+  return `<h3>Image orientation</h3><dl><dt>header</dt><dd>${esc(F.orientation)}</dd>
+      <dt>anatomy</dt><dd style="color:${mismatch(F) ? 'var(--bad)' : 'inherit'}">${esc(F.anatomy)}${mismatch(F) ? ': the header is wrong on the red axes' : ''}</dd></dl>
+    <p class="sub">Increasing <b style="color:${AXIS_COLORS[0]}">i</b>, <b style="color:${AXIS_COLORS[1]}">j</b> and <b style="color:${AXIS_COLORS[2]}">k</b>
+      point ${[...F.orientation].map(c => WORD[c]).join(', ')} per the header, so the origin, voxel (0, 0, 0), is the volume's
+      ${[...F.orientation].map(c => WORD[OPPOSITE[c]]).join('-')} corner. The arrows from it follow the anatomy (letters from teeth and jaws, ? where it cannot tell);
+      zoom out to see them. Anatomical layout only.</p>`;
+}
+async function showTerm(name) {  // a case node's class, in the ontology view
+  await switchView('onto');
+  const t = V.D?.nodes.find(n => n.name === name && n.kind === 'Class');
+  if (t) select(t, true);
+}
+$('#details').addEventListener('click', e => {
+  const t = e.target.closest('[data-id],[data-term]');
+  if (t?.dataset.term) showTerm(t.dataset.term);
+  else if (t) select(V.D.byId.get(t.dataset.id), true);
+});
 
-// ---------------------------------------------------------------- header, search, keys, live reload
+// ---------------------------------------------------------------- header, search, keys
 function renderStats(msg) {
   const el = $('#stats'); el.classList.toggle('err', !!msg);
   if (msg) { el.textContent = msg; el.title = msg; return; }
-  if (!D) return;
-  const m = query ? ` · ${matches().length} matches` : '';
-  el.textContent = `${vis.nodes.length}/${D.nodes.length} nodes · ${vis.links.length}/${D.links.length} links${m}`; el.title = '';
+  if (!V.D) return;
+  const m = V.query ? ` · ${matches().length} matches` : '';
+  el.textContent = `${V.vis.nodes.length}/${V.D.nodes.length} nodes · ${V.vis.links.length}/${V.D.links.length} links${m}`; el.title = '';
 }
-function onSearch() { query = $('#search').value.trim().toLowerCase(); mi = -1; if (D) { restyle(); renderStats(); if (mode === 'table') renderTable(); } }
+function onSearch() { V.query = $('#search').value.trim().toLowerCase(); V.mi = -1; if (V.D) { restyle(); renderStats(); if (V.mode === 'table') renderTable(); } }
 $('#search').addEventListener('input', onSearch);
 $('#search').addEventListener('keydown', e => {
-  if (e.key !== 'Enter' || !D) return;
+  if (e.key !== 'Enter' || !V.D) return;
   const m = matches(); if (!m.length) return;
-  mi = (mi + 1) % m.length; select(m[mi], true);
+  V.mi = (V.mi + 1) % m.length; select(m[V.mi], true);
 });
 function setMode(m) {
-  mode = m;
+  V.mode = m;
   document.querySelectorAll('.mode').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
   $('#graph').hidden = m !== 'graph'; $('#table').hidden = m !== 'table';
   m === 'graph' ? graph.resumeAnimation() : (graph.pauseAnimation(), renderTable());
@@ -438,26 +656,91 @@ addEventListener('keydown', e => {
   if (e.key === '/') { e.preventDefault(); $('#search').focus(); }
   else if (e.key === 'Escape') select(null);
   else if (e.key === 'f' || e.key === 'F') fitNow();
+  else if (V.name === 'case' && (e.key === '[' || e.key === ']')) step(e.key === ']' ? 1 : -1);
 });
 
-let version = null, down = false;
-async function load() {
-  const first = !D;
-  try { prepare(await getJSON('/api/ontology')); }
-  catch (err) { return renderStats(String(err.message ?? err)); }  // e.g. a Turtle syntax error: keep the last good graph
-  $('#sources').textContent = D.sources.join(' + ');
-  renderSide(); rebuild(); refresh(); renderDetails();
-  if (first) { applyLayout(); setMode(mode); fit(); }
+// ---------------------------------------------------------------- views, cases, live reload
+function show() {  // draws the current view from scratch
+  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('on', b.dataset.view === V.name));
+  $('#casePick').hidden = V.name !== 'case';
+  $('#search').value = V.query;
+  $('#sources').textContent = V.name === 'onto' && V.D ? V.D.sources.join(' + ') : '';
+  history.replaceState(null, '', qs() || location.pathname);  // the address links to the case on screen
+  if (!V.D) {
+    $('#side').innerHTML = $('#details').innerHTML = ''; $('#chart').hidden = true; $('#stats').textContent = 'loading…'; renderFrame();
+    return graph.graphData({ nodes: [], links: [] });
+  }
+  applyLayout(); renderSide(); rebuild(); refresh(); setMode(V.mode); renderDetails(); fit();
+}
+async function switchView(name) {
+  if (V.name === name) return;
+  V = views[name]; show();
+  await sync();
+}
+document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => switchView(b.dataset.view)));
+async function load(v) {
+  let data;
+  try { data = await getJSON(v.api + qs(v)); }
+  catch (err) { if (V === v) renderStats(String(err.message ?? err)); return; }  // e.g. a Turtle syntax error: keep the last good graph
+  if (v.name === 'case') for (const n of data.nodes) { n.issues = []; n.validation = 'validating…'; }
+  const fresh = !v.D || v.D.case !== data.case;
+  prepare(v, data);
+  if (v.name === 'case') validate(v);
+  if (V !== v) return;
+  if (fresh) return show();
+  fixNodes(); renderSide(); rebuild(); refresh(); renderDetails();
+}
+async function validate(v) {  // SHACL takes a few seconds: the case is drawn first, its results added when they arrive
+  const D = v.D;
+  let found = {};
+  try { found = await getJSON('/api/shacl?case=' + encodeURIComponent(D.case)); } catch (err) { D.shaclError = 'SHACL failed: ' + (err.message ?? err); }
+  if (v.D !== D) return;  // another case, or a reload, came first
+  for (const n of D.nodes) { n.issues = found[n.iri] ?? []; n.validation = worst(n.issues); n._hay = hay(n); }
+  D.validated = true;
+  count(v);
+  if (V === v) { renderSide(); rebuild(); refresh(); renderDetails(); }
+}
+async function sync(v = V) {  // (re)loads a view's data when its TTL files changed
+  const version = await (await fetch('/api/version' + qs(v), { cache: 'no-store' })).text();
+  if (version !== v.version) { v.version = version; await load(v); }
+}
+const MARK = { Violation: '✖ ', Error: '✖ ', Warning: '⚠ ', Info: 'ℹ ' };
+function renderFlags() {  // markers in the case list, set in place so an open list stays open
+  for (const o of $('#case').options) o.textContent = (MARK[flags[o.value]] ?? '') + o.value;
+  const n = s => cases.filter(c => flags[c] === s).length, checked = cases.filter(c => c in flags).length;
+  $('#flagSum').innerHTML = `<span style="color:${SEVERITY.Warning}">⚠ ${n('Warning')}</span> · <span style="color:${SEVERITY.Violation}">✖ ${n('Violation') + n('Error')}</span>`
+    + (checked < cases.length ? ` · checking ${checked}/${cases.length}` : '');
+  $('#flagSum').title = '⚠ cases with SHACL warnings, ✖ with violations (or that could not be validated); marked in the case list';
+}
+async function syncFlags() {
+  if (!cases.length) return;
+  const f = await getJSON('/api/flags');
+  if (JSON.stringify(f) !== JSON.stringify(flags)) { flags = f; renderFlags(); }
 }
 async function poll() {
-  try {
-    const v = await (await fetch('/api/version', { cache: 'no-store' })).text();
-    if (down) { down = false; renderStats(); }
-    if (v !== version) { version = v; await load(); }
-  } catch { down = true; renderStats('server not reachable: is ontology_viz.py running?'); }
+  try { await sync(); await syncFlags(); if (down) { down = false; renderStats(); } }
+  catch { down = true; renderStats('server not reachable: is ontology_viz.py running?'); }
   setTimeout(poll, 1500);
 }
-poll();
+async function openCase(name) {
+  const v = views.case;
+  v.S.case = name; save(v); v.sel = null; v.pinned.clear();
+  $('#case').value = name;
+  history.replaceState(null, '', qs());
+  $('#stats').textContent = `loading ${name}…`;
+  await sync(v);
+}
+const step = d => { const i = cases.indexOf(views.case.S.case); openCase(cases[(i + d + cases.length) % cases.length]); };
+$('#case').addEventListener('change', e => openCase(e.target.value));
+$('#prev').addEventListener('click', () => step(-1));
+$('#next').addEventListener('click', () => step(1));
+
+try { cases = await getJSON('/api/cases'); } catch {}
+if (!cases.includes(views.case.S.case)) views.case.S.case = cases[0] ?? '';
+$('#case').innerHTML = cases.map(c => `<option value="${esc(c)}" ${c === views.case.S.case ? 'selected' : ''}>${esc(c)}</option>`).join('');
+$('.tab[data-view=case]').hidden = !cases.length;
+if (!cases.length) V = views.onto;
+show(); poll();
 </script>
 </body>
 </html>

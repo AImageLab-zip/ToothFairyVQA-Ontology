@@ -9,3 +9,5 @@ data/
 
 # Local tooling
 .code-review-graph/
+.superpowers/
+docs/

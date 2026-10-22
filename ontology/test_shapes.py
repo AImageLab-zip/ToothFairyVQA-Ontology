@@ -9,9 +9,10 @@ SHAPES = Graph().parse(HERE / "shapes.ttl")
 ONTOLOGY = Graph().parse(HERE / "ontology.ttl")
 
 
-def conforms(ttl):
+def conforms(ttl, allow_warnings=False, allow_infos=False):
     data = Graph().parse(data="@prefix : <https://ditto.ing.unimore.it/toothfairy/ontology#> .\n" + ttl, format="turtle")
-    return validate(data, shacl_graph=SHAPES, ont_graph=ONTOLOGY, inference="rdfs")[0]
+    return validate(data, shacl_graph=SHAPES, ont_graph=ONTOLOGY, inference="rdfs",
+                    allow_warnings=allow_warnings, allow_infos=allow_infos)[0]
 
 
 def mouth(cls, *positions):
@@ -36,6 +37,10 @@ SEG = TOOTH + ' :f a :SegmentedStructure ; :aboutStructure :t ; :fromSource :m .
 # slots 35, 36 (missing) and 37, and a mask
 GAP = ':pt a :Patient ; :hasStructure :t35, :t36, :t37 . :m a :SegmentationMask ; :filename "a.nii.gz" . ' + ' '.join(
     f':t{n} a :Tooth ; :hasPosition [ a :ToothPosition ; :fdiNumber {n} ; :side "left" ; :jaw "lower" ] .' for n in (35, 36, 37))
+# GAP with the mask tied to the patient's scan, and segments for the teeth in the arguments
+MASKED = GAP + ' :pt :hasModality :cbct . :cbct a :CBCT . :m :ofModality :cbct .'
+segs = lambda *ns: ' '.join(f':s{n} a :SegmentedStructure ; :aboutStructure :t{n} ; :fromSource :m .' for n in ns)
+REPORT = ' :r a :TextReport ; :filename "a.txt" .'
 
 VALID = [
     ':m a :Metadata .',  # every property is optional
@@ -74,6 +79,21 @@ VALID = [
     # roles: sub-properties of aboutStructure satisfy "about at least one structure"
     GAP + ' :b a :Bridge ; :supportTooth :t35, :t37 ; :replacesTooth :t36 ; :fromSource :m .',
     GAP + ' :i a :Implant ; :replacesTooth :t36 ; :fromSource :m . :c a :Crown ; :aboutImplant :i ; :replacesTooth :t36 ; :fromSource :m .',
+    # tooth absence: absent and not segmented agree; replacing a slot needs no tooth in it
+    GAP + ' :a a :ToothAbsence ; :aboutStructure :t36 ; :fromSource :r .' + REPORT,
+    MASKED + segs(35, 37) + ' :a a :ToothAbsence ; :aboutStructure :t36 ; :fromSource :r .' + REPORT,
+    MASKED + segs(35, 37) + ' :b a :Bridge ; :supportTooth :t35, :t37 ; :replacesTooth :t36 ; :fromSource :m .',
+    MASKED + ' :i a :Implant ; :replacesTooth :t36 ; :fromSource :m . :c a :Crown ; :aboutImplant :i ; :replacesTooth :t36 ; :fromSource :m .',
+    # a report crown or bridge meets a mask crown or bridge on one of its teeth, in any role
+    MASKED + segs(35, 37) + ' :mc a :Crown ; :aboutStructure :t35 ; :fromSource :m . :c a :Crown ; :aboutStructure :t35 ; :fromSource :r .' + REPORT,
+    MASKED + segs(35, 37) + ' :mc a :Crown ; :aboutStructure :t37 ; :fromSource :m . :b a :Bridge ; :supportTooth :t35, :t37 ; :replacesTooth :t36 ; :fromSource :r .' + REPORT,
+    MASKED + segs(35, 37) + ' :mb a :Bridge ; :supportTooth :t35, :t37 ; :fromSource :m . :c a :Crown ; :aboutStructure :t37 ; :fromSource :r .' + REPORT,
+    # other prosthetic devices and orthodontic appliances are not compared with the mask
+    MASKED + segs(35, 37) + ' :p a :PostAndCore ; :aboutStructure :t35 ; :fromSource :r .' + REPORT,
+    MASKED + segs(35, 37) + ' :o a :OrthodonticAppliance ; :aboutStructure :t35, :t37 ; :fromSource :r .' + REPORT,
+    GAP + ' :d a :RemovableProsthesis ; :supportTooth :t35, :t37 ; :replacesTooth :t36 ; :fromSource :r .' + REPORT,  # partial
+    ':pt a :Patient ; :hasStructure :j . :j a :Jawbone ; :hasPosition [ ' + jaw('lower') + ' ] . :d a :RemovableProsthesis ; :aboutStructure :j ; :fromSource :r .' + REPORT,  # complete denture
+    GAP + ' :c a :Crown ; :aboutStructure :t36 ; :fromSource :r .' + REPORT,  # no mask for this patient: nothing to check
 ]
 INVALID = [
     ':m a :Metadata ; :spacing "0.3, 0.3, 0.3" .',          # commas
@@ -168,6 +188,34 @@ INVALID = [
     # only a crown sits on an implant
     GAP + ' :i a :Implant ; :replacesTooth :t36 ; :fromSource :m . :b a :Bridge ; :supportTooth :t35, :t37 ; :aboutImplant :i ; :fromSource :m .',
     GAP + ' :i a :Implant ; :replacesTooth :t36 ; :fromSource :m . :j a :Implant ; :replacesTooth :t36 ; :aboutImplant :i ; :fromSource :m .',
+    GAP + ' :i a :Implant ; :replacesTooth :t36 ; :fromSource :m . :p a :PostAndCore ; :replacesTooth :t36 ; :aboutImplant :i ; :fromSource :m .',
+    GAP + ' :i a :Implant ; :replacesTooth :t36 ; :fromSource :m . :d a :RemovableProsthesis ; :replacesTooth :t36 ; :aboutImplant :i ; :fromSource :m .',
+    # a tooth absence is about exactly one tooth
+    GAP + ' :a a :ToothAbsence ; :aboutStructure :t35, :t36 ; :fromSource :r .' + REPORT,
+    PULP + ' :a a :ToothAbsence ; :aboutStructure :p ; :fromSource :r .' + REPORT,
+]
+# a restoration about no tooth (the mask parser's jawbone fallback): only a warning
+JAW = ':pt a :Patient ; :hasStructure :j . :j a :Jawbone ; :hasPosition [ ' + jaw('lower') + ' ] . :m a :SegmentationMask ; :filename "a.nii.gz" . '
+WARNING = [
+    JAW + ':c a :Crown ; :aboutStructure :j ; :fromSource :m .',
+    JAW + ':i a :Implant ; :aboutStructure :j ; :fromSource :m .',
+    JAW + ':b a :Bridge ; :aboutStructure :j ; :fromSource :m .',
+    JAW + ':p a :PostAndCore ; :aboutStructure :j ; :fromSource :m .',
+    GAP + ' :i a :Implant ; :aboutStructure :j ; :fromSource :m . ' + JAW + ':c a :Crown ; :aboutImplant :i ; :aboutStructure :j ; :fromSource :m .',
+    # an implant in the slot of a segmented tooth: the tooth sits on it, so it is really the crown
+    GAP + ' :i a :Implant ; :replacesTooth :t36 ; :fromSource :m . :f a :SegmentedStructure ; :aboutStructure :t36 ; :fromSource :m .',
+    # absent, but the mask segments it
+    SEG + ' :a a :ToothAbsence ; :aboutStructure :t ; :fromSource :r .' + REPORT,
+    # a crown or bridge no mask crown or bridge meets on any of its teeth
+    MASKED + segs(35, 37) + ' :c a :Crown ; :aboutStructure :t35 ; :fromSource :r .' + REPORT,
+    MASKED + segs(35, 37) + ' :mc a :Crown ; :aboutStructure :t37 ; :fromSource :m . :c a :Crown ; :aboutStructure :t35 ; :fromSource :r .' + REPORT,
+    MASKED + segs(35, 37) + ' :b a :Bridge ; :supportTooth :t35, :t37 ; :replacesTooth :t36 ; :fromSource :r .' + REPORT,
+    MASKED + segs(35, 37) + ' :mp a :PostAndCore ; :aboutStructure :t35 ; :fromSource :m . :c a :Crown ; :aboutStructure :t35 ; :fromSource :r .' + REPORT,  # only crowns and bridges count
+]
+# a finding about a present tooth the patient's mask does not segment: only an info
+INFO = [
+    MASKED + segs(35, 37) + ' :p a :PostAndCore ; :aboutStructure :t36 ; :fromSource :r .' + REPORT,
+    MASKED + segs(37) + ' :b a :Bridge ; :supportTooth :t35, :t37 ; :replacesTooth :t36 ; :fromSource :m .',
 ]
 
 
@@ -176,6 +224,10 @@ def test_shapes():
         assert conforms(ttl), ttl
     for ttl in INVALID:
         assert not conforms(ttl), ttl
+    for ttl in WARNING:
+        assert not conforms(ttl, allow_infos=True) and conforms(ttl, allow_warnings=True), ttl
+    for ttl in INFO:
+        assert not conforms(ttl) and conforms(ttl, allow_infos=True), ttl
 
 
 if __name__ == "__main__":

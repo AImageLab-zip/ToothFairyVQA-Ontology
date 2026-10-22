@@ -68,38 +68,34 @@ Design principles:
 ontology/
   ontology.ttl     OWL ontology (Turtle)
   shapes.ttl       SHACL shapes (Turtle)
-parser/            one parser per annotation type (to be written)
+parser/            one parser per annotation type (mask_parser.py: CBCT segmentation masks)
 visualization/     tools to inspect the ontology and the mouth graphs
 data/              input datasets (symlinks, not versioned)
-  ToothFairy3/                CBCT volumes + segmentation masks
-  ToothFairy3_only_reports/   radiology reports for the same CBCTs
+  ToothFairy4/                CBCT volumes, segmentation masks and reports, one folder per case
 ```
 
 ## Data currently available
 
-### ToothFairy3: CBCT + segmentation masks
+### ToothFairy4: CBCT, segmentation masks and reports
 
-[ToothFairy3](https://ditto.ing.unimore.it/toothfairy3/), CC-BY-SA 4.0, nnU-Net layout.
+One folder per case (`data/ToothFairy4/<case>/`), 622 cases in four series (A, F, P, S):
 
-- 532 volumes, `imagesTr/<case>_0000.nii.gz`, each with a mask in `labelsTr/<case>.nii.gz`.
-- 77 classes, listed in `dataset.json`:
+- `cbct/volume.nii.gz`: the CBCT volume. All headers are LAS and anatomically correct on all three axes.
+- `mask/mask.nii.gz`: the segmentation mask, for the 527 F, P and S cases (the 95 A cases have none).
+  Same voxel grid as the volume. Labels are listed in `dataset.json`:
   - jaws (1–2), inferior alveolar canals (3–4), maxillary sinuses (5–6), pharynx (7)
   - bridge, crown and implant (8–10)
   - teeth (11–48): **the label value is the FDI number**
+  - supernumerary tooth (60) and its pulp (160), only in S0048
   - incisive and lingual canals (103–105)
   - pulps (111–148): **the label value is FDI + 100**
+- `reports_en/*.txt`, `reports_it/*.txt`: free-text radiology reports, in English and in the original
+  Italian, 1000 in all. Most cases have 1 or 2 independent reports of the same scan. They often
+  disagree, which is why provenance matters. They are organised by region (*Mandible*, *Maxilla*,
+  *Mandibular condyles*) and cite teeth by FDI number.
 
-### ToothFairy3 reports: free-text radiology reports
-
-- `reportsTr/<case>_<NNNN>.txt`: 893 reports covering 529 cases.
-- `<NNNN>` numbers independent reports of the same scan. Most cases have 2 and a
-  few have 3. They often disagree, which is why provenance matters.
-- The reports are written in Italian and organised by region (*Mandibola*,
-  *Mascellare superiore*, *Condili mandibolari*). Teeth are cited by FDI number:
-
-  > Assenza di e.d. 46-47-48-38. Otturazioni a carico di e.d. 41-42-44-45-33.
-  > Trattamento endodontico su e.d. 35 congruo, con corona protesica sovrastante.
-  > Impianto endosseo in posizione 36.
+`data/ToothFairy3` (nnU-Net layout) now holds the same F, P and S volumes and masks; the original
+ToothFairy3 release had mirrored left/right label names and upside-down headers.
 
 IOS and IOP sources will be added later.
 
@@ -109,21 +105,52 @@ IOS and IOP sources will be added later.
 - **OWL 2** for the ontology
 - **SHACL** for validation
 - **PROV-O** for provenance
-- Python: `rdflib` to build graphs and `pySHACL` to validate them
+- Python: `rdflib` to build graphs and `pySHACL` to validate them; `nibabel`, `numpy` and `scipy`
+  to read the masks
 
 Install: `pip install -r requirements.txt`
 
-View the ontology and shapes as a 3D graph (three.js), served on localhost only:
+Parse the ToothFairy4 segmentation masks into one mouth graph per case (`<case>.ttl`):
 
 ```bash
-python visualization/ontology_viz.py            # or: ... a.ttl b.ttl --port 8765
+python parser/mask_parser.py data/ToothFairy4 data/ttl_folder
+#   --limit 5   parse only the first 5 cases, for testing
+#   a single case: python parser/mask_parser.py data/ToothFairy4/<case> data/ttl_folder
+```
+
+Each mask label becomes a segmented-structure finding about its anatomical structure, with bounding
+box, centroid and volume. Bridge, crown and implant labels are split into connected components and
+tied to teeth by what they touch (see the docstring of `parser/mask_parser.py`). A restoration whose
+tooth cannot be found is attached to its jawbone, reported on stderr and flagged by a SHACL warning.
+An implant with a tooth segmented on top of it is tied to that tooth with a warning: a tooth cannot sit on an
+implant, so that segment is really the implant's crown, mislabelled in the mask.
+About 4 s per case; cases are independent, so a full run can be split across processes:
+`ls -d data/ToothFairy4/*/mask | xargs -n1 dirname | xargs -P 24 -I{} python parser/mask_parser.py {} data/ttl_folder`
+(527 cases in under 3 minutes).
+
+View the ontology, the shapes and the parsed mouth graphs in 3D (three.js), served on localhost only:
+
+```bash
+python visualization/ontology_viz.py            # or: ... a.ttl b.ttl --port 8765 --cases data/ttl_folder
 # open http://127.0.0.1:8765/  — the page reloads by itself when a .ttl file changes
 ```
 
-Left panel: layout, colour/size/labels, isolate-by-hops, and filters by kind, branch, file, namespace and
-link predicate (remembered in the browser). Shape encodes the kind of term; arrowheads on
-`rdfs:domain`/`rdfs:range` links read domain → property → range; the right panel shows the
-selected term's attributes and relations; a sortable table view lists the visible terms.
+- **Ontology** tab: every class, property, individual and shape as a node. Shape encodes the kind of term;
+  arrowheads on `rdfs:domain`/`rdfs:range` links read domain → property → range.
+- **Case** tab: one mouth graph from the cases folder (default `data/ttl_folder`; ‹ › or `[` `]` step
+  through them, `?case=<name>` links to one). The anatomical layout puts each segmented structure and
+  restoration at its centroid, seen from the front, with its bounding box; teeth absent from the mask
+  are faint, placed between their neighbours. Above it, an FDI dental chart: one badge per crown, bridge
+  or implant on the tooth it is on, supported by or replaces; restorations tied to no tooth are listed
+  under the chart. The case is validated against the shapes in the background (a few seconds): results
+  show as haloes, amber chart cells, a *Validation (SHACL)* facet and in the right panel. All cases are
+  also validated in the background when the server starts (~3 min for 527, redone when a file changes):
+  the case list marks ⚠ warnings and ✖ violations. The header bar shows the image orientation from the
+  header and the one the anatomy implies (red when they disagree). Arrows from the image origin, voxel
+  (0, 0, 0), point along increasing i, j, k (red, green, blue); zoom out to see them.
+
+Both tabs: left panel with layout, colour, labels, isolate-by-hops and facet filters (remembered in the
+browser, per tab); right panel with the selected node's attributes and relations; a sortable table view.
 
 All JavaScript is bundled locally in `visualization/web/vendor.js`, so no CDN or internet access is needed.
 
@@ -132,6 +159,9 @@ Validate a mouth graph:
 ```bash
 pyshacl -s ontology/shapes.ttl -e ontology/ontology.ttl -i rdfs <case>.ttl
 ```
+
+Warnings (e.g. a restoration that could not be tied to a tooth) count as failures unless
+`--allow-warnings` is passed.
 
 ## Open decisions
 

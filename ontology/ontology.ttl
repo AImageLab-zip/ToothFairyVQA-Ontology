@@ -146,25 +146,50 @@
     rdfs:label "segmented structure"@en ;
     rdfs:comment "The structure is segmented in a mask, so it is visible in that acquisition. One per structure label present in the mask."@en .
 
+:ToothAbsence a owl:Class ;
+    rdfs:subClassOf :Finding ;
+    rdfs:label "tooth absence"@en ;
+    rdfs:comment "The tooth is missing from its slot: extracted or never developed. About exactly one :Tooth, its slot, e.g. \"absence of 46 and 47\" is two findings."@en .
+
 :Restoration a owl:Class ;
     rdfs:subClassOf :Finding ;
     rdfs:label "restoration"@en ;
     rdfs:comment "Dental work that replaces or covers tooth tissue."@en .
 
-:Crown a owl:Class ;
+:ProstheticDevice a owl:Class ;
     rdfs:subClassOf :Restoration ;
+    rdfs:label "prosthetic device"@en ;
+    rdfs:comment "Artificial replacement of tooth tissue or of whole teeth, fixed or removable. Not the implant it may sit on."@en .
+
+:Crown a owl:Class ;
+    rdfs:subClassOf :ProstheticDevice ;
     rdfs:label "crown"@en ;
     rdfs:comment "Artificial crown covering a tooth (:aboutStructure the tooth) or an implant (:aboutImplant the implant, :replacesTooth its slot)."@en .
 
 :Bridge a owl:Class ;
-    rdfs:subClassOf :Restoration ;
+    rdfs:subClassOf :ProstheticDevice ;
     rdfs:label "bridge"@en ;
-    rdfs:comment "Fixed bridge: artificial teeth (pontics) held by crowns on the neighbouring teeth or implants. :supportTooth for each abutment, :replacesTooth for each pontic slot."@en .
+    rdfs:comment "Fixed bridge: artificial teeth (pontics) held by crowns on the neighbouring teeth or implants, on one side only for a cantilever (suspended pontic). :supportTooth for each abutment, :replacesTooth for each pontic slot."@en .
+
+:PostAndCore a owl:Class ;
+    rdfs:subClassOf :ProstheticDevice ;
+    rdfs:label "post and core"@en ;
+    rdfs:comment "Post cemented in the root canal of a tooth, usually after endodontic treatment, with a core rebuilding the stump that a crown covers. About that tooth."@en .
+
+:RemovableProsthesis a owl:Class ;
+    rdfs:subClassOf :ProstheticDevice ;
+    rdfs:label "removable prosthesis"@en ;
+    rdfs:comment "Prosthesis the patient can take out. A partial denture is held by clasps or crowns on present teeth (:supportTooth) and :replacesTooth the slots it fills; a complete denture is about the jawbone."@en .
 
 :Implant a owl:Class ;
     rdfs:subClassOf :Restoration ;
     rdfs:label "implant"@en ;
     rdfs:comment "Artificial root placed in the jawbone. :replacesTooth for the slot of the tooth it replaces."@en .
+
+:OrthodonticAppliance a owl:Class ;
+    rdfs:subClassOf :Finding ;
+    rdfs:label "orthodontic appliance"@en ;
+    rdfs:comment "Appliance that moves teeth or holds them in place, e.g. brackets, an expander, a retainer or splint bonded to the teeth. About the teeth it is fixed to. Not a restoration: it neither replaces nor covers tooth tissue."@en .
 
 :aboutImplant a owl:ObjectProperty ;
     rdfs:label "about implant"@en ;
@@ -203,7 +228,7 @@
 :Tooth a owl:Class ;
     rdfs:subClassOf :AnatomicalStructure ;
     rdfs:label "tooth"@en ;
-    rdfs:comment "One tooth slot of the patient, identified by its FDI number. The mouth model has all 32 permanent teeth, present or not: a missing tooth is a finding about its slot."@en .
+    rdfs:comment "One tooth slot of the patient, identified by its FDI number. The mouth model has all 32 permanent teeth, present or not: a missing tooth is a slot with no segment, or a :ToothAbsence about it."@en .
 
 :Pulp a owl:Class ;
     rdfs:subClassOf :AnatomicalStructure ;
