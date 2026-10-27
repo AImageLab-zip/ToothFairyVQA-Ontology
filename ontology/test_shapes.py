@@ -41,6 +41,7 @@ GAP = ':pt a :Patient ; :hasStructure :t35, :t36, :t37 . :m a :SegmentationMask 
 MASKED = GAP + ' :pt :hasModality :cbct . :cbct a :CBCT . :m :ofModality :cbct .'
 segs = lambda *ns: ' '.join(f':s{n} a :SegmentedStructure ; :aboutStructure :t{n} ; :fromSource :m .' for n in ns)
 REPORT = ' :r a :TextReport ; :filename "a.txt" .'
+CROWNS = ' :c35 a :Crown ; :aboutStructure :t35 ; :fromSource :m . :c37 a :Crown ; :aboutStructure :t37 ; :fromSource :m .'  # mask crowns on the abutments 35 and 37
 
 VALID = [
     ':m a :Metadata .',  # every property is optional
@@ -74,20 +75,21 @@ VALID = [
     PULP + ' :f a :Finding ; :aboutStructure :t, :p ; :fromSource :r, :s . :r a :TextReport ; :filename "a.txt" . :s a :SegmentationMask ; :filename "a.nii.gz" .',
     SEG,  # geometry is optional
     SEG + ' :f :boundingBox "120 98 40 150 130 95" ; :centroid "135.2 113.9 67.5" ; :volume 412.83 .',
+    TOOTH + ' :a a :ToothAbsence ; :aboutStructure :t ; :fromSource :r ; :probable true .' + REPORT,
     SEG + ' :c a :Crown ; :aboutStructure :t ; :fromSource :m ; :segmentationLabel 9 ; :volume 120.5 ; :boundingBox "1 2 3 4 5 6" ; :centroid "2 3 4" .',
     TOOTH + ' :i a :Implant ; :aboutStructure :t ; :fromSource :r . :r a :TextReport ; :filename "a.txt" .',  # from a report
     # roles: sub-properties of aboutStructure satisfy "about at least one structure"
-    GAP + ' :b a :Bridge ; :supportTooth :t35, :t37 ; :replacesTooth :t36 ; :fromSource :m .',
+    GAP + CROWNS + ' :b a :Bridge ; :supportTooth :t35, :t37 ; :replacesTooth :t36 ; :fromSource :m .',
     GAP + ' :i a :Implant ; :replacesTooth :t36 ; :fromSource :m . :c a :Crown ; :aboutImplant :i ; :replacesTooth :t36 ; :fromSource :m .',
     # tooth absence: absent and not segmented agree; replacing a slot needs no tooth in it
     GAP + ' :a a :ToothAbsence ; :aboutStructure :t36 ; :fromSource :r .' + REPORT,
     MASKED + segs(35, 37) + ' :a a :ToothAbsence ; :aboutStructure :t36 ; :fromSource :r .' + REPORT,
-    MASKED + segs(35, 37) + ' :b a :Bridge ; :supportTooth :t35, :t37 ; :replacesTooth :t36 ; :fromSource :m .',
+    MASKED + segs(35, 37) + CROWNS + ' :b a :Bridge ; :supportTooth :t35, :t37 ; :replacesTooth :t36 ; :fromSource :m .',
     MASKED + ' :i a :Implant ; :replacesTooth :t36 ; :fromSource :m . :c a :Crown ; :aboutImplant :i ; :replacesTooth :t36 ; :fromSource :m .',
     # a report crown or bridge meets a mask crown or bridge on one of its teeth, in any role
-    MASKED + segs(35, 37) + ' :mc a :Crown ; :aboutStructure :t35 ; :fromSource :m . :c a :Crown ; :aboutStructure :t35 ; :fromSource :r .' + REPORT,
+    MASKED + segs(35, 37) + ' :c a :Crown ; :aboutStructure :t35 ; :fromSource :m, :r .' + REPORT,  # merged: says the same in both
     MASKED + segs(35, 37) + ' :mc a :Crown ; :aboutStructure :t37 ; :fromSource :m . :b a :Bridge ; :supportTooth :t35, :t37 ; :replacesTooth :t36 ; :fromSource :r .' + REPORT,
-    MASKED + segs(35, 37) + ' :mb a :Bridge ; :supportTooth :t35, :t37 ; :fromSource :m . :c a :Crown ; :aboutStructure :t37 ; :fromSource :r .' + REPORT,
+    MASKED + segs(35, 37) + ' :c35 a :Crown ; :aboutStructure :t35 ; :fromSource :m . :mb a :Bridge ; :supportTooth :t35, :t37 ; :fromSource :m . :c a :Crown ; :aboutStructure :t37 ; :fromSource :r .' + REPORT,
     # other prosthetic devices and orthodontic appliances are not compared with the mask
     MASKED + segs(35, 37) + ' :p a :PostAndCore ; :aboutStructure :t35 ; :fromSource :r .' + REPORT,
     MASKED + segs(35, 37) + ' :o a :OrthodonticAppliance ; :aboutStructure :t35, :t37 ; :fromSource :r .' + REPORT,
@@ -179,6 +181,7 @@ INVALID = [
     SEG + ' :f :volume 0.0 .',
     SEG + ' :f :volume "412.83" .',                           # not a number
     SEG + ' :f :volume 412.83, 500.1 .',
+    TOOTH + ' :a a :ToothAbsence ; :aboutStructure :t ; :fromSource :r ; :probable "yes" .' + REPORT,
     # a segmented structure comes from exactly one mask
     TOOTH + ' :f a :SegmentedStructure ; :aboutStructure :t ; :fromSource :r . :r a :TextReport ; :filename "a.txt" .',
     SEG + ' :f :fromSource :m2 . :m2 a :SegmentationMask ; :filename "b.nii.gz" .',
@@ -211,11 +214,18 @@ WARNING = [
     MASKED + segs(35, 37) + ' :mc a :Crown ; :aboutStructure :t37 ; :fromSource :m . :c a :Crown ; :aboutStructure :t35 ; :fromSource :r .' + REPORT,
     MASKED + segs(35, 37) + ' :b a :Bridge ; :supportTooth :t35, :t37 ; :replacesTooth :t36 ; :fromSource :r .' + REPORT,
     MASKED + segs(35, 37) + ' :mp a :PostAndCore ; :aboutStructure :t35 ; :fromSource :m . :c a :Crown ; :aboutStructure :t35 ; :fromSource :r .' + REPORT,  # only crowns and bridges count
+    # a mask bridge resting on a tooth no crown sits on: veneers or a splint labelled as a bridge?
+    GAP + ' :c37 a :Crown ; :aboutStructure :t37 ; :fromSource :m . :b a :Bridge ; :supportTooth :t35, :t37 ; :replacesTooth :t36 ; :fromSource :m .',
+    # findings of one class about one tooth from different sources, left apart by the merge: they disagree
+    MASKED + segs(35, 37) + ' :mc a :Crown ; :aboutStructure :t35 ; :fromSource :m . :c a :Crown ; :aboutStructure :t35 ; :fromSource :r .' + REPORT,
+    MASKED + segs(35, 37) + ' :mi a :Implant ; :replacesTooth :t36 ; :fromSource :m . :i a :Implant ; :replacesTooth :t36 ; :fromSource :r .' + REPORT,
+    GAP + ' :c1 a :Crown ; :aboutStructure :t35 ; :fromSource :r . :c2 a :Crown ; :aboutStructure :t35 ; :fromSource :r2 .' + REPORT + ' :r2 a :TextReport ; :filename "b.txt" .',
+    MASKED + segs(35, 37) + ' :c a :Crown ; :aboutStructure :t35 ; :fromSource :m, :r . :c2 a :Crown ; :aboutStructure :t35 ; :fromSource :r2 .' + REPORT + ' :r2 a :TextReport ; :filename "b.txt" .',
 ]
 # a finding about a present tooth the patient's mask does not segment: only an info
 INFO = [
     MASKED + segs(35, 37) + ' :p a :PostAndCore ; :aboutStructure :t36 ; :fromSource :r .' + REPORT,
-    MASKED + segs(37) + ' :b a :Bridge ; :supportTooth :t35, :t37 ; :replacesTooth :t36 ; :fromSource :m .',
+    MASKED + segs(37) + CROWNS + ' :b a :Bridge ; :supportTooth :t35, :t37 ; :replacesTooth :t36 ; :fromSource :m .',
 ]
 
 

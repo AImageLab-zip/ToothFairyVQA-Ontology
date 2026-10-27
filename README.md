@@ -68,7 +68,8 @@ Design principles:
 ontology/
   ontology.ttl     OWL ontology (Turtle)
   shapes.ttl       SHACL shapes (Turtle)
-parser/            one parser per annotation type (mask_parser.py: CBCT segmentation masks)
+parser/            one parser per annotation type (mask_parser.py: CBCT segmentation masks,
+                   report_parser.py: radiology reports), merge.py to join their graphs per case
 visualization/     tools to inspect the ontology and the mouth graphs
 data/              input datasets (symlinks, not versioned)
   ToothFairy4/                CBCT volumes, segmentation masks and reports, one folder per case
@@ -113,9 +114,9 @@ Install: `pip install -r requirements.txt`
 Parse the ToothFairy4 segmentation masks into one mouth graph per case (`<case>.ttl`):
 
 ```bash
-python parser/mask_parser.py data/ToothFairy4 data/ttl_folder
+python parser/mask_parser.py data/ToothFairy4 data/ttl_segmentation_report
 #   --limit 5   parse only the first 5 cases, for testing
-#   a single case: python parser/mask_parser.py data/ToothFairy4/<case> data/ttl_folder
+#   a single case: python parser/mask_parser.py data/ToothFairy4/<case> data/ttl_segmentation_report
 ```
 
 Each mask label becomes a segmented-structure finding about its anatomical structure, with bounding
@@ -124,20 +125,45 @@ tied to teeth by what they touch (see the docstring of `parser/mask_parser.py`).
 tooth cannot be found is attached to its jawbone, reported on stderr and flagged by a SHACL warning.
 An implant with a tooth segmented on top of it is tied to that tooth with a warning: a tooth cannot sit on an
 implant, so that segment is really the implant's crown, mislabelled in the mask.
+P-series scans often cut the maxilla off above the crowns, so the roots are not in the scan: there an upper crown
+that caps no segmented tooth and sits on no implant is taken to sit on its tooth, present but not segmented, and a
+bridge it belongs to is supported by that tooth (17 P cases, e.g. P322). The info "tooth not segmented" still
+marks each such crown.
 About 4 s per case; cases are independent, so a full run can be split across processes:
-`ls -d data/ToothFairy4/*/mask | xargs -n1 dirname | xargs -P 24 -I{} python parser/mask_parser.py {} data/ttl_folder`
+`ls -d data/ToothFairy4/*/mask | xargs -n1 dirname | xargs -P 24 -I{} python parser/mask_parser.py {} data/ttl_segmentation_report`
 (527 cases in under 3 minutes).
+
+Parse the English reports with an LLM (an OpenAI-compatible endpoint; `LLM_BASE_URL` and `LLM_MODEL` override
+the defaults, the lab's LiteLLM proxy and `qwen-auto`), then merge each case's mask and report graphs:
+
+```bash
+LLM_API_KEY=... python parser/split_reports.py data/ToothFairy4 data/report_findings         # step 1, once per case
+LLM_API_KEY=... python parser/report_parser.py data/report_findings data/ttl_textual_report  # step 2; --limit N, or one <case>.json
+python parser/merge.py data/ttl_report data/ttl_segmentation_report data/ttl_textual_report  # view with --cases data/ttl_report
+```
+
+The LLM reads the reports in two steps, answering JSON. Step 1 splits each report into its findings, one phrase per
+object (a missing tooth, a crown, a bridge...), each with the report sentence it comes from, copied verbatim, and
+writes them to `<case>.json`; a case split already is not split again. Step 2 types each finding on its own as a
+tooth absence, a prosthetic device, an implant, an orthodontic appliance or none of these, with its teeth: rerun it
+alone when the ontology gains finding types. A finding comes from the reports its sentence is found in; one whose
+sentence is found nowhere is dropped with a warning on stderr, and step 1 warns about a report sentence it left out
+or a finding naming a tooth its sentence does not, by number or range.
+The same finding in several reports is one finding. `LLM_SHOW=1` prints every prompt, the model's reasoning and its
+answer as they stream. In the merged graph the
+shapes compare the two sources: a tooth a report calls absent that the mask segments, a report crown or bridge no
+mask crown or bridge meets.
 
 View the ontology, the shapes and the parsed mouth graphs in 3D (three.js), served on localhost only:
 
 ```bash
-python visualization/ontology_viz.py            # or: ... a.ttl b.ttl --port 8765 --cases data/ttl_folder
+python visualization/ontology_viz.py            # or: ... a.ttl b.ttl --port 8765 --cases data/ttl_segmentation_report
 # open http://127.0.0.1:8765/  — the page reloads by itself when a .ttl file changes
 ```
 
 - **Ontology** tab: every class, property, individual and shape as a node. Shape encodes the kind of term;
   arrowheads on `rdfs:domain`/`rdfs:range` links read domain → property → range.
-- **Case** tab: one mouth graph from the cases folder (default `data/ttl_folder`; ‹ › or `[` `]` step
+- **Case** tab: one mouth graph from the cases folder (default `data/ttl_segmentation_report`; ‹ › or `[` `]` step
   through them, `?case=<name>` links to one). The anatomical layout puts each segmented structure and
   restoration at its centroid, seen from the front, with its bounding box; teeth absent from the mask
   are faint, placed between their neighbours. Above it, an FDI dental chart: one badge per crown, bridge

@@ -16,8 +16,9 @@ is split into as many crowns as it has cores over most erosion depths.
            already placed (an implant next to a placed one is reached in a later round). A tooth sitting on
            an implant is its crown labelled as the tooth: the implant replaces that tooth, with a warning
   crown    sits on the implant it touches, else on every tooth whose surface it covers enough (crowns too
-           broadly fused to split), else replaces the absent slot it stands in (a pontic labelled as a crown),
-           else sits on the tooth it touches most
+           broadly fused to split), else replaces the absent slot it stands in (a pontic labelled as a crown;
+           in the upper jaw of the CUT_MAXILLA series it sits on the tooth of that slot instead, whose roots
+           the scan leaves out), else sits on the tooth it touches most
   bridge   is supported by the teeth it touches and the teeth or implants under the crowns
            it touches, and replaces every absent slot between its outermost supports, plus the
            absent slot nearest to it (the pontic of a cantilever bridge)
@@ -49,6 +50,8 @@ MAX_ON_MM = 3.0           # a tooth an implant touches, centred this close to it
                           # seen in F045, the only one; a neighbour touching an implant: 5.6 mm)
 MAX_SLOT_MM = 9.0         # an implant or pontic this far from every expected absent slot (R-A plane) is unresolved:
                           # implants at 6-9 mm match the reports' positions (2026-10-21, 85 cases with implants)
+CUT_MAXILLA = {"P"}       # series whose scans often cut the maxilla above the crowns: an upper crown capping no
+                          # segmented tooth and on no implant sits on a tooth whose roots are out of the scan (P322)
 SPLIT_DEPTHS = range(2, 9)  # 6-connected erosions tried to split fused crowns (0.6-2.4 mm): F047's front crowns
 MIN_CORE = 500              # give 5 cores at every depth from 3 to 8; smaller cores are bumps of one crown
 K26 = np.ones((3, 3, 3), bool)
@@ -92,6 +95,26 @@ RESTORATIONS = {10: (TF.Implant, "implant"), 9: (TF.Crown, "crown"), 8: (TF.Brid
 SKIPPED = {7}  # pharynx: no class in the ontology
 TOOTH_LABELS = {*TEETH, *(f + 100 for f in TEETH)}  # a pulp counts for its tooth
 SITS_ON = {9: TOOTH_LABELS | {10}, 8: TOOTH_LABELS | {9}}  # what a crown / bridge rests on
+
+
+def add_structure(g, N, label):
+    """Adds the structure of a mask label (STRUCTURES) to the patient N.patient of case namespace N, with its position.
+    Other parsers use it too: node names are the join key when the graphs of a case are merged."""
+    cls, name, side, jaw = STRUCTURES[label]
+    s = N[name]
+    tooth_like = cls in (TF.Tooth, TF.Pulp)
+    pos = N[f"position{label % 100}"] if tooth_like else N[f"{name}Position"]  # a pulp shares its tooth's
+    g.add((N.patient, TF.hasStructure, s))
+    g.add((s, RDF.type, cls))
+    g.add((s, TF.hasPosition, pos))
+    if cls != TF.Pulp:
+        g.add((pos, RDF.type, TF.ToothPosition if tooth_like else TF.JawPosition if cls == TF.Jawbone else TF.SidePosition))
+        g.add((pos, TF.jaw, Literal(jaw)))
+        if side:
+            g.add((pos, TF.side, Literal(side)))
+        if cls == TF.Tooth:
+            g.add((pos, TF.fdiNumber, Literal(label)))
+    return s
 
 
 def expected_slots(teeth_xy, jaw):
@@ -194,23 +217,9 @@ def parse(case_dir, warn=lambda msg: print(msg, file=sys.stderr)):
     nodes = {}
 
     def structure(label):
-        if label in nodes:
-            return nodes[label]
-        cls, name, side, jaw = STRUCTURES[label]
-        s = nodes[label] = N[name]
-        tooth_like = cls in (TF.Tooth, TF.Pulp)
-        pos = N[f"position{label % 100}"] if tooth_like else N[f"{name}Position"]  # a pulp shares its tooth's
-        g.add((patient, TF.hasStructure, s))
-        g.add((s, RDF.type, cls))
-        g.add((s, TF.hasPosition, pos))
-        if cls != TF.Pulp:
-            g.add((pos, RDF.type, TF.ToothPosition if tooth_like else TF.JawPosition if cls == TF.Jawbone else TF.SidePosition))
-            g.add((pos, TF.jaw, Literal(jaw)))
-            if side:
-                g.add((pos, TF.side, Literal(side)))
-            if cls == TF.Tooth:
-                g.add((pos, TF.fdiNumber, Literal(label)))
-        return s
+        if label not in nodes:
+            nodes[label] = add_structure(g, N, label)
+        return nodes[label]
 
     def finding(node, cls, sub, sl, label):
         """Typed finding from the mask with the geometry of sub (a boolean crop at slices sl).
@@ -371,9 +380,15 @@ def parse(case_dir, warn=lambda msg: print(msg, file=sys.stderr)):
                 g.add((r["node"], TF.aboutStructure, nodes[f]))
         elif r["jaw"]:
             loose[i] = (r["jaw"], r["xy"])
+    hidden = {}  # fdi -> R-A location: teeth taken to be under crowns in a cut maxilla, present but not segmented
     for i, f in place_in_slots(loose, {**teeth_xy, **{f: info[k]["xy"] for k, f in slot_of.items()}}).items():
         stands_for[i] = [f]
-        g.add((info[9, i]["node"], TF.replacesTooth, nodes[f]))
+        if case[0] in CUT_MAXILLA and jaw_of(f) == "upper":
+            hidden[f] = info[9, i]["xy"]
+            g.add((info[9, i]["node"], TF.aboutStructure, nodes[f]))
+        else:
+            g.add((info[9, i]["node"], TF.replacesTooth, nodes[f]))
+    present = {**teeth_xy, **hidden}
     for (v, i), r in info.items():
         if v != 9 or i in stands_for:
             continue
@@ -400,10 +415,10 @@ def parse(case_dir, warn=lambda msg: print(msg, file=sys.stderr)):
         if jaw is None:
             fallback(r, "touches no tooth or crown")
             continue
-        teeth = [f for f in weight if jaw_of(f) == jaw and f in teeth_xy]
+        teeth = [f for f in weight if jaw_of(f) == jaw and f in present]
         ends = [arch(f) for f in weight if jaw_of(f) == jaw]
-        slots = {f for f in TEETH if jaw_of(f) == jaw and f not in teeth_xy and ends and min(ends) <= arch(f) <= max(ends)}
-        near = min(((float(np.linalg.norm(xy - r["xy"])), f) for f, xy in expected_slots(teeth_xy, jaw).items()), default=None)
+        slots = {f for f in TEETH if jaw_of(f) == jaw and f not in present and ends and min(ends) <= arch(f) <= max(ends)}
+        near = min(((float(np.linalg.norm(xy - r["xy"])), f) for f, xy in expected_slots(present, jaw).items()), default=None)
         if near and near[0] <= MAX_SLOT_MM:
             slots.add(near[1])  # the slot under the pontic: also the pontic of a cantilever bridge
         for f in teeth:

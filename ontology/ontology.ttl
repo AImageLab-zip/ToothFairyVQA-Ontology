@@ -151,6 +151,12 @@
     rdfs:label "tooth absence"@en ;
     rdfs:comment "The tooth is missing from its slot: extracted or never developed. About exactly one :Tooth, its slot, e.g. \"absence of 46 and 47\" is two findings."@en .
 
+:probable a owl:AnnotationProperty ;
+    rdfs:label "probable"@en ;
+    rdfs:comment "true when the source implies this finding but does not name its teeth, e.g. absences read into \"near-total edentulism of the 3rd quadrant\". The merge keeps a probable tooth absence only where the mask does not show the tooth (parser/merge.py)."@en ;
+    rdfs:domain :Finding ;
+    rdfs:range xsd:boolean .
+
 :Restoration a owl:Class ;
     rdfs:subClassOf :Finding ;
     rdfs:label "restoration"@en ;

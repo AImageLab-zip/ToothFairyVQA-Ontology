@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Local 3D viewer for the ontology (OWL), its SHACL shapes and the parsed mouth graphs.
 
-    python visualization/ontology_viz.py                   # ontology.ttl + shapes.ttl, cases from data/ttl_folder
+    python visualization/ontology_viz.py                   # ontology.ttl + shapes.ttl, cases from data/ttl_segmentation_report
     python visualization/ontology_viz.py a.ttl b.ttl --port 8765 --cases DIR
 
 Serves web/ on http://127.0.0.1:<port>/ (localhost only; all JavaScript is in the
@@ -411,7 +411,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("ttl", nargs="*", type=Path, default=[ROOT / "ontology/ontology.ttl", ROOT / "ontology/shapes.ttl"])
     ap.add_argument("--port", type=int, default=8765)
-    ap.add_argument("--cases", type=Path, default=ROOT / "data/ttl_folder", help="folder of mouth graphs (<case>.ttl) to pick from")
+    ap.add_argument("--cases", type=Path, default=ROOT / "data/ttl_segmentation_report", help="folder of mouth graphs (<case>.ttl) to pick from")
     a = ap.parse_args()
     ttl, cases, flags = tuple(p.resolve() for p in a.ttl), a.cases.resolve(), {}
     if cases.is_dir():

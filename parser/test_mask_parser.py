@@ -132,6 +132,31 @@ def test_tooth_on_implant():
     assert not validate(g, shacl_graph=SHAPES, ont_graph=ONTOLOGY, inference="rdfs")[0]
 
 
+def test_cut_maxilla():
+    """Upper teeth 11, 12 and 17 segmented; crowns at 13 and 16 with no tooth under them (the scan cut off their
+    roots), joined by a pontic over 14 and 15. In a P case the crowns sit on 13 and 16, which carry the bridge;
+    in another series they are pontics standing in empty slots, and the bridge replaces 13 to 16."""
+    a = np.zeros((220, 24, 80), np.uint8)
+    for f in (11, 12, 17):
+        a[x(f), 4:20, 40:70] = f                # upper teeth, crown end at the bottom
+    a[74:85, 4:20, 40:48] = 9                  # crown at 13, a voxel clear of 12
+    a[39:50, 4:20, 40:48] = 9                  # crown at 16, a voxel clear of 17
+    a[50:74, 4:20, 40:48] = 8                  # pontic over 14 and 15, touching both crowns
+    fdi = lambda g, s, p: sorted(int(str(t).split("#tooth")[1]) for t in g.objects(s, p))
+    with tempfile.TemporaryDirectory() as tmp:
+        for case in ("P900", "F900"):
+            write_case(Path(tmp), case, a)
+            g = parse(Path(tmp) / case, warn=lambda msg: None)
+            crowns = sorted((fdi(g, c, TF.aboutStructure), fdi(g, c, TF.replacesTooth)) for c in g.subjects(RDF.type, TF.Crown))
+            (bridge,) = g.subjects(RDF.type, TF.Bridge)
+            if case == "P900":
+                assert crowns == [([13], []), ([16], [])], crowns
+                assert (fdi(g, bridge, TF.supportTooth), fdi(g, bridge, TF.replacesTooth)) == ([13, 16], [14, 15])
+            else:
+                assert crowns == [([], [13]), ([], [16])], crowns
+                assert (fdi(g, bridge, TF.supportTooth), fdi(g, bridge, TF.replacesTooth)) == ([], [13, 14, 15, 16])
+
+
 def test_fused_crowns():
     """One crown component capping 44 and 45 (splinted crowns), touching 43 at a contact point and pressed
     against 14 above it (the teeth are scanned closed): on 44 and 45 only."""
@@ -200,6 +225,7 @@ if __name__ == "__main__":
     test_crown_chain()
     test_split_crowns()
     test_fused_crowns()
+    test_cut_maxilla()
     test_tooth_on_implant()
     test_mask_parser()
     print("ok")

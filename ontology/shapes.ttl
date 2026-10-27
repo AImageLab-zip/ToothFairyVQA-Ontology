@@ -83,6 +83,11 @@
         sh:datatype xsd:decimal ;
         sh:minExclusive 0 ;
         sh:message "volume: at most one positive decimal, in mm³, e.g. 412.83." ;
+    ] , [
+        sh:path :probable ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:boolean ;
+        sh:message "probable: at most one boolean, true when the source does not name the finding's teeth." ;
     ] .
 
 # Geometry describes one segment of one mask.
@@ -154,6 +159,44 @@
                     FILTER (?cls IN (:Crown, :Bridge))
                 }
             } GROUP BY $this""" ;
+    ] .
+
+# A fixed bridge rests on crowns over its abutments. A bridge of a mask with an abutment no crown sits on (from any
+# source) may be something else labelled as a bridge, e.g. veneers or a splint (F004), or a bridge bonded without
+# crowns. Report bridges are left out: reports often describe a bridge without listing its crowns.
+:BridgeAbutmentCrownShape a sh:NodeShape ;
+    sh:targetClass :Bridge ;
+    sh:severity sh:Warning ;
+    sh:sparql [
+        sh:message "supportTooth: no crown sits on abutment {?teeth} of this bridge of the mask: it may be something else labelled as a bridge (veneers, a splint)." ;
+        sh:prefixes <https://ditto.ing.unimore.it/toothfairy/ontology> ;
+        sh:select """
+            SELECT $this (GROUP_CONCAT(DISTINCT STR(?fdi); separator=", ") AS ?teeth) WHERE {
+                $this :fromSource ?mask ; :supportTooth ?tooth .
+                ?mask a :SegmentationMask .
+                ?tooth :hasPosition/:fdiNumber ?fdi .
+                FILTER NOT EXISTS { ?crown a :Crown ; :aboutStructure ?tooth . }
+            } GROUP BY $this""" ;
+    ] .
+
+# Findings that say the same thing are merged into one with all their sources (parser/merge.py). Two restorations
+# of one class about the same tooth, one with a source the other lacks, were left apart: they disagree.
+:SourcesDisagreeShape a sh:NodeShape ;
+    sh:targetClass :Restoration ;
+    sh:severity sh:Warning ;
+    sh:sparql [
+        sh:message "aboutStructure: {?other}, another {?class} about tooth {?fdi}, comes from another source and says something else: a clinician should decide." ;
+        sh:prefixes <https://ditto.ing.unimore.it/toothfairy/ontology> ;
+        sh:select """
+            SELECT DISTINCT $this ?other ?class ?fdi WHERE {
+                $this a ?cls ; :aboutStructure ?tooth .
+                ?o a ?cls ; :aboutStructure ?tooth ; :fromSource ?source .
+                FILTER (?cls IN (:Implant, :Crown, :Bridge, :PostAndCore, :RemovableProsthesis) && !sameTerm($this, ?o))
+                FILTER NOT EXISTS { $this :fromSource ?source }
+                ?tooth a :Tooth ; :hasPosition/:fdiNumber ?fdi .
+                BIND (STRAFTER(STR(?o), "#") AS ?other)
+                BIND (STRAFTER(STR(?cls), "#") AS ?class)
+            }""" ;
     ] .
 
 :ToothAbsenceShape a sh:NodeShape ;

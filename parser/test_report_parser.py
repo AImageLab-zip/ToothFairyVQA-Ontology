@@ -1,0 +1,206 @@
+"""Run: python parser/test_report_parser.py (or pytest). Offline: the LLM's answer is given, not asked for."""
+import json
+import os
+import tempfile
+from pathlib import Path
+
+from pyshacl import validate
+from rdflib import RDF, RDFS, Graph, Literal, Namespace
+
+import merge
+import report_parser
+import split_reports
+from mask_parser import DATA, TF
+from report_parser import stated, to_graph
+
+ROOT = Path(__file__).resolve().parent.parent
+SHAPES = Graph().parse(ROOT / "ontology/shapes.ttl")
+ONTOLOGY = Graph().parse(ROOT / "ontology/ontology.ttl")
+N = Namespace(f"{DATA}X001#")
+
+REPORTS = [("X001/reports_en/a.txt", "Absence of teeth 36, 37.\nPrevious extraction of 18.  Prosthetic crown on 46.\n"
+                                     "Implant in position 47 well osseointegrated, with a prosthetic crown."),
+           ("X001/reports_en/b.txt", "Prosthetic crown on tooth 46. Complete removable denture in the upper arch.")]
+
+
+def finding(type, about=(), supports=(), replaces=(), jaw="", quotes=()):
+    return {"type": type, "about": list(about), "supports": list(supports), "replaces": list(replaces), "jaw": jaw,
+            "quotes": list(quotes)}
+
+
+FINDINGS = [
+    finding("ToothAbsence", about=[36, 37], quotes=["Absence of teeth 36, 37"]),  # split in two
+    finding("ToothAbsence", replaces=[18], quotes=["previous  extraction of 18"]),  # wrong list, case and spaces
+    finding("Crown", about=[46], quotes=["Prosthetic crown on 46", "Prosthetic crown on tooth 46."]),  # both reports
+    finding("Implant", replaces=[47], quotes=["Implant in position 47 well osseointegrated"]),
+    finding("Crown", about=[47], quotes=["with a prosthetic crown"]),  # in the implant's slot: on the implant
+    finding("RemovableProsthesis", jaw="upper", quotes=["Complete removable denture in the upper arch"]),
+    finding("Bridge", supports=[44, 46], replaces=[45], quotes=["Bridge from 44 to 46"]),  # quoted nowhere: dropped
+    finding("PostAndCore", quotes=["Prosthetic crown on 46"]),  # no tooth: dropped
+]
+
+
+def test_report_parser():
+    warnings = []
+    g = to_graph("X001", REPORTS, FINDINGS, warnings.append)
+    of = lambda cls: sorted(g.subjects(RDF.type, cls))
+    teeth = lambda node, p=TF.aboutStructure: sorted(str(o).split("#")[1] for o in g.objects(node, p))
+    sources = lambda node: sorted(str(o).split("#")[1] for o in g.objects(node, TF.fromSource))
+
+    assert sorted(teeth(a) for a in of(TF.ToothAbsence)) == [["tooth18"], ["tooth36"], ["tooth37"], ["tooth47"]]  # 47: the implant's
+    assert all(sources(a) == ["report1"] for a in of(TF.ToothAbsence))
+    crown46, crown47 = sorted(of(TF.Crown), key=lambda c: teeth(c) + teeth(c, TF.replacesTooth))
+    assert sources(crown46) == ["report1", "report2"] and len(list(g.objects(crown46, RDFS.comment))) == 2
+    [implant] = of(TF.Implant)
+    assert teeth(crown47) == [] and teeth(crown47, TF.replacesTooth) == ["tooth47"]
+    assert list(g.objects(crown47, TF.aboutImplant)) == [implant]
+    [denture] = of(TF.RemovableProsthesis)
+    assert teeth(denture) == ["jawboneUpper"] and sources(denture) == ["report2"]
+    assert of(TF.Bridge) == [] and of(TF.PostAndCore) == []
+    assert [w.split(" dropped: ")[1].split(":")[0] for w in warnings] == ["no quote found in the reports"] * 2 + ["no tooth or jaw"]  # bridge, its pontic
+    assert (N.report2, TF.filename, Literal("X001/reports_en/b.txt")) in g
+    assert validate(g, shacl_graph=SHAPES, ont_graph=ONTOLOGY, inference="rdfs")[0]  # no mask: no cross-checks
+
+    # merged with a mask graph segmenting 36 (a report says it is absent), with a crown on 46, an implant at 47 with
+    # its crown, and a crown replacing 38 where a report puts one on 38
+    mask = Graph()
+    for t in [(N.mask, RDF.type, TF.SegmentationMask), (N.mask, TF.filename, Literal("X001/mask/mask.nii.gz")),
+              (N.mask, TF.ofModality, N.cbct), (N.tooth36Segment, RDF.type, TF.SegmentedStructure),
+              (N.tooth36Segment, TF.aboutStructure, N.tooth36), (N.tooth36Segment, TF.fromSource, N.mask),
+              (N.crown1, RDF.type, TF.Crown), (N.crown1, TF.aboutStructure, N.tooth46), (N.crown1, TF.centroid, Literal("1 2 3")),
+              (N.implant1, RDF.type, TF.Implant), (N.implant1, TF.replacesTooth, N.tooth47),
+              (N.crown2, RDF.type, TF.Crown), (N.crown2, TF.replacesTooth, N.tooth47), (N.crown2, TF.aboutImplant, N.implant1),
+              (N.crown3, RDF.type, TF.Crown), (N.crown3, TF.replacesTooth, N.tooth38),
+              (N.crown4, RDF.type, TF.Crown), (N.crown4, TF.aboutStructure, N.tooth15)]:
+        mask.add(t)
+    for f in (N.crown1, N.implant1, N.crown2, N.crown3, N.crown4):
+        mask.add((f, TF.fromSource, N.mask))
+    for t in [(N.reportCrown9, RDF.type, TF.Crown), (N.reportCrown9, TF.aboutStructure, N.tooth38), (N.reportCrown9, TF.fromSource, N.report1),
+              (N.reportBridge8, RDF.type, TF.Bridge), (N.reportBridge8, TF.fromSource, N.report1),  # one bridge, said twice
+              (N.reportBridge9, RDF.type, TF.Bridge), (N.reportBridge9, TF.supportTooth, N.tooth43), (N.reportBridge9, TF.fromSource, N.report1)]:
+        g.add(t)
+    for t in (N.tooth44, N.tooth45, N.tooth46):
+        g.add((N.reportBridge8, TF.aboutStructure, t))
+    asked, warnings = [], []
+    merge.ask = lambda prompt, schema: (asked.append(prompt) or {"groups": [
+        ["crown1", "reportCrown1"], ["implant1", "reportImplant1"], ["crown2", "reportCrown2"],
+        ["reportToothAbsence1", "crown1"],  # crown1 is in a group already
+        ["crown3", "reportCrown9"],         # sits on 38 in one, replaces it in the other: they disagree
+        ["reportBridge8", "reportBridge9"],  # one report, one bridge: merged
+        ["reportToothAbsence2", "reportToothAbsence3"],  # one report, two teeth
+        ["crown3", "crown4"]]}, 0)          # two mask segments
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        for d, graph in (("masks", mask), ("reports", g)):
+            (tmp / d).mkdir()
+            graph.serialize(tmp / d / "X001.ttl", format="turtle")
+        mask.serialize(tmp / "masks/Y001.ttl", format="turtle")  # one kind of source: nothing to ask
+        bare = lambda cls, name: Graph().add((N[name], RDF.type, cls))
+        bare(TF.SegmentationMask, "mask").serialize(tmp / "masks/Z001.ttl", format="turtle")  # a mask and a report
+        bare(TF.TextReport, "report1").serialize(tmp / "reports/Z001.ttl", format="turtle")  # with no findings: same
+        merge.warn = warnings.append
+        merge.main([str(tmp / "merged"), str(tmp / "masks"), str(tmp / "reports"), "--jobs", "1"])
+        merged = Graph().parse(tmp / "merged/X001.ttl")
+    assert len(asked) == 1 and '"id": "reportCrown1"' in asked[0]
+    of = lambda node: sorted(str(o).split("#")[1] for o in merged.objects(node, TF.fromSource))
+    assert of(N.crown1) == ["mask", "report1", "report2"] and (N.crown1, TF.centroid, Literal("1 2 3")) in merged
+    assert len(list(merged.objects(N.crown1, RDFS.comment))) == 2
+    assert of(N.implant1) == ["mask", "report1"] and list(merged.objects(N.crown2, TF.aboutImplant)) == [N.implant1]
+    assert not any((n, None, None) in merged for n in (N.reportCrown1, N.reportImplant1, N.reportCrown2))
+    assert of(N.crown3) == ["mask"] and of(N.reportCrown9) == ["report1"]  # left apart
+    assert (N.reportBridge9, None, None) not in merged and (N.reportBridge8, TF.supportTooth, N.tooth43) in merged
+    assert sorted(merged.objects(N.reportBridge8, TF.aboutStructure)) == [N.tooth44, N.tooth45, N.tooth46]  # 43 next to 44
+    assert [w.split("(")[1].split(")")[0] for w in warnings] == ["in another group", "tooth roles disagree",
+                                                                 "no tooth in common", "two from the mask"]
+    report = validate(merged, shacl_graph=SHAPES, ont_graph=ONTOLOGY, inference="rdfs")[2]
+    assert "tooth 36 is absent, but the mask segments it" in report
+    assert "reportCrown9, another Crown about tooth 38, comes from another source" in report
+
+
+def test_parse():
+    """Step 1 (split_reports) splits each report into findings and writes them out, once; step 2 (report_parser)
+    types each finding: its quote is its sentence, and the same finding in two reports is one."""
+    texts = {"a.txt": "Mandible: absence of e.d. 36. Implant in 47 with a crown.\nMaxilla: crown on 26.",
+             "b.txt": "Tooth 36 is missing."}
+    split = {"a.txt": [("Mandible: absence of e.d. 36.", ["Absence of tooth 36."]),
+                       ("Implant in 47 with a crown.", ["Implant in position 47.", "Crown on the implant in 47."]),
+                       ("Crown on tooth 26.", ["Crown on tooth 26."])],  # not verbatim: its finding is dropped
+             "b.txt": [("Tooth 36 is missing.", ["Absence of tooth 36.", "Absence of tooth 37."])]}  # 37 misread
+    typed = {"Absence of tooth 36.": [finding("ToothAbsence", about=[36])],
+             "Absence of tooth 37.": [finding("ToothAbsence", about=[37])],
+             "Implant in position 47.": [finding("Implant", replaces=[47])],
+             "Crown on the implant in 47.": [finding("Crown", replaces=[47])],
+             "Crown on tooth 26.": [finding("Crown", about=[26])]}
+    asked = []
+
+    def ask(prompt, schema):
+        asked.append(schema)
+        if schema is split_reports.SCHEMA:
+            [sentences] = [s for name, s in split.items() if prompt.endswith(texts[name])]
+            return {"sentences": [{"sentence": s, "findings": f} for s, f in sentences]}, 1
+        [findings] = [f for phrase, f in typed.items() if f'"{phrase}"' in prompt]
+        return {"findings": findings}, 1
+
+    split_reports.ask = report_parser.ask = ask
+    os.environ.setdefault("LLM_API_KEY", "offline")
+    warnings = []
+    split_reports.warn = warnings.append
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        (tmp / "tf4/X001/reports_en").mkdir(parents=True)
+        for name, text in texts.items():
+            (tmp / "tf4/X001/reports_en" / name).write_text(text)
+        assert split_reports.main([str(tmp / "tf4"), str(tmp / "findings")]) == 0
+        assert split_reports.main([str(tmp / "tf4"), str(tmp / "findings")]) == 0  # split already: nothing asked
+        assert asked == [split_reports.SCHEMA] * 2
+        found = json.loads((tmp / "findings/X001.json").read_text())
+        assert [r["file"] for r in found["reports"]] == ["X001/reports_en/a.txt", "X001/reports_en/b.txt"]
+        assert found["reports"][1] == {"file": "X001/reports_en/b.txt", "text": "Tooth 36 is missing.", "sentences": [
+            {"sentence": "Tooth 36 is missing.", "findings": ["Absence of tooth 36.", "Absence of tooth 37."]}]}
+        assert report_parser.main([str(tmp / "findings"), str(tmp / "ttl")]) == 0
+        g = Graph().parse(tmp / "ttl/X001.ttl")
+    assert warnings == ["X001/reports_en/a.txt: sentence not in the report: Crown on tooth 26.",
+                        "X001/reports_en/a.txt: sentence left out of the split: crown on 26.",
+                        "X001/reports_en/b.txt: teeth [37] not in the sentence: Absence of tooth 37."]  # warned, kept
+    sources = lambda node: sorted(str(o).split("#")[1] for o in g.objects(node, TF.fromSource))
+    absent = {str(g.value(a, TF.aboutStructure)).split("#")[1]: sources(a) for a in g.subjects(RDF.type, TF.ToothAbsence)}
+    assert absent == {"tooth36": ["report1", "report2"], "tooth37": ["report2"], "tooth47": ["report1"]}
+    [a36] = g.subjects(TF.aboutStructure, N.tooth36)
+    assert sorted(map(str, g.objects(a36, RDFS.comment))) == ["Mandible: absence of e.d. 36.", "Tooth 36 is missing."]
+    [implant], [crown] = g.subjects(RDF.type, TF.Implant), g.subjects(RDF.type, TF.Crown)  # none on 26
+    assert g.value(crown, TF.aboutImplant) == implant
+
+
+def test_probable():
+    """Teeth a quote names, by number or range, are stated; teeth read into a vague statement make the finding
+    probable. The merge keeps a probable absence only where the mask does not show the tooth."""
+    assert stated(["Absence of e.d. 46-47-48."]) == {46, 47, 48}
+    assert stated(["Missing teeth: 45-46-47-48-36-37-38"]) == {45, 46, 47, 48, 36, 37, 38}  # a list, not 48 to 36
+    assert stated(["Bridge 43–45 with a crown on 44"]) == {43, 44, 45} and stated(["Teeth 38-48 impacted"]) == {38, 48}
+    assert stated(["crowns of the maxillary teeth from 17 to 26"]) == {11, 12, 13, 14, 15, 16, 17, 21, 22, 23, 24, 25, 26}
+    assert stated(["bridge between 32 and 42"]) == {31, 32, 41, 42} and stated(["e.d. 3.6"]) == {36}
+    assert stated(["bridge from tooth 45 to tooth 47", "Between teeth 22 and 24", "35 through 37"]) == set(range(22, 25)) | set(range(35, 38)) | set(range(45, 48))
+    assert stated(["near-total edentulism of the 3rd quadrant", "No. 4 implants"]) == set()
+
+    reports = [("X001/reports_en/a.txt", "Near-total edentulism of the 3rd quadrant. Absence of 46.")]
+    g = to_graph("X001", reports, [finding("ToothAbsence", about=[31, 32, 46], quotes=[
+        "Near-total edentulism of the 3rd quadrant", "Absence of 46"])], lambda msg: None)
+    probable = {str(g.value(a, TF.aboutStructure)).split("#")[1]: g.value(a, TF.probable) for a in g.subjects(RDF.type, TF.ToothAbsence)}
+    assert probable == {"tooth31": Literal(True), "tooth32": Literal(True), "tooth46": None}
+
+    for t in [(N.mask, RDF.type, TF.SegmentationMask), (N.seg, RDF.type, TF.SegmentedStructure),
+              (N.seg, TF.aboutStructure, N.tooth31), (N.seg, TF.fromSource, N.mask)]:  # the mask shows 31, not 32
+        g.add(t)
+    dropped = []
+    merge.confirm_probable(g, "X001", dropped.append)
+    absent = {str(g.value(a, TF.aboutStructure)).split("#")[1]: sorted(str(s).split("#")[1] for s in g.objects(a, TF.fromSource))
+              for a in g.subjects(RDF.type, TF.ToothAbsence)}
+    assert absent == {"tooth32": ["mask", "report1"], "tooth46": ["report1"]} and len(dropped) == 1
+    assert not list(g.subjects(TF.probable, None))
+
+
+if __name__ == "__main__":
+    test_probable()
+    test_report_parser()
+    test_parse()
+    print("ok")
