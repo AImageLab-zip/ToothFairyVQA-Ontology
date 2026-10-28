@@ -153,7 +153,7 @@
 
 :probable a owl:AnnotationProperty ;
     rdfs:label "probable"@en ;
-    rdfs:comment "true when the source implies this finding but does not name its teeth, e.g. absences read into \"near-total edentulism of the 3rd quadrant\". The merge keeps a probable tooth absence only where the mask does not show the tooth (parser/merge.py)."@en ;
+    rdfs:comment "true when the source implies this finding but does not name its teeth, e.g. absences read into \"near-total edentulism of the 3rd quadrant\". The merge keeps a probable tooth absence only where neither the mask shows the tooth nor a report finding names it (parser/merge.py). A probable filling, endodontic treatment, caries or periapical lesion, which no mask can confirm, is dropped (parser/report_parser.py)."@en ;
     rdfs:domain :Finding ;
     rdfs:range xsd:boolean .
 
@@ -192,10 +192,41 @@
     rdfs:label "implant"@en ;
     rdfs:comment "Artificial root placed in the jawbone. :replacesTooth for the slot of the tooth it replaces."@en .
 
+:Filling a owl:Class ;
+    rdfs:subClassOf :Restoration ;
+    rdfs:label "filling"@en ;
+    rdfs:comment "Restoration of a cavity in a tooth: composite, amalgam, inlay or onlay. Not a crown. About exactly one tooth."@en .
+
+:EndodonticTreatment a owl:Class ;
+    rdfs:subClassOf :Restoration ;
+    rdfs:label "endodontic treatment"@en ;
+    rdfs:comment "Root canal treatment: the pulp of a tooth removed and its canals filled. About exactly one tooth."@en .
+
+:treatmentQuality a owl:AnnotationProperty ;
+    rdfs:label "treatment quality"@en ;
+    rdfs:comment "How well the root canals are filled, when the source says: \"adequate\" (to the apex), \"underfilled\" (short of the apex), \"overfilled\" (beyond the apex, or material pushed out of the canal), or \"inadequate\" without saying how."@en ;
+    rdfs:domain :EndodonticTreatment ;
+    rdfs:range xsd:string .
+
 :OrthodonticAppliance a owl:Class ;
     rdfs:subClassOf :Finding ;
     rdfs:label "orthodontic appliance"@en ;
     rdfs:comment "Appliance that moves teeth or holds them in place, e.g. brackets, an expander, a retainer or splint bonded to the teeth. About the teeth it is fixed to. Not a restoration: it neither replaces nor covers tooth tissue."@en .
+
+:Caries a owl:Class ;
+    rdfs:subClassOf :Finding ;
+    rdfs:label "caries"@en ;
+    rdfs:comment "Tooth decay: a carious lesion in the crown or root of a tooth. About exactly one tooth."@en .
+
+:PeriapicalLesion a owl:Class ;
+    rdfs:subClassOf :Finding ;
+    rdfs:label "periapical lesion"@en ;
+    rdfs:comment "Bone loss at the root tip (apex) of a tooth, usually from an infected pulp: granuloma, radicular cyst, abscess. Radiolucent on CBCT. About exactly one tooth: a lesion at the apices of several teeth is one finding per tooth."@en .
+
+:SinusPathology a owl:Class ;
+    rdfs:subClassOf :Finding ;
+    rdfs:label "sinus pathology"@en ;
+    rdfs:comment "A maxillary sinus that is not normal: mucosal thickening, sinusitis, a sinus not aerated, a polyp or retention cyst, foreign material. About exactly one :MaxillarySinus: \"bilateral\" is one finding per sinus."@en .
 
 :aboutImplant a owl:ObjectProperty ;
     rdfs:label "about implant"@en ;

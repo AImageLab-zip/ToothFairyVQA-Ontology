@@ -1,0 +1,506 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Mouth graph pipeline</title>
+<!-- The frames of pipeline_video.mjs: render(t) draws the video at t seconds, from the case data init() receives. -->
+<style>
+  :root { --bg: #0b1020; --panel: #0f172a; --panel2: #131d33; --line: #1e293b; --text: #e2e8f0; --muted: #94a3b8;
+    /* the case viewer's colours for these kinds (index.html CASE_KINDS) */
+    --cbct: #fde047; --mask: #67e8f9; --report: #a5b4fc; --implant: #f472b6; --crown: #f97316; --tooth: #60a5fa;
+    --absence: #d6d3d1; --ok: #34d399; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); color: var(--text);
+    font: 20px/1.45 "Noto Sans", system-ui, sans-serif; }
+  body > * { position: absolute; visibility: hidden; }
+  code, .mono { font-family: "DejaVu Sans Mono", monospace; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+  .hd { display: flex; align-items: center; gap: 10px; font-size: 15px; letter-spacing: .08em; text-transform: uppercase;
+    color: var(--muted); margin-bottom: 12px; white-space: nowrap; }
+  .hd code { text-transform: none; letter-spacing: 0; color: var(--text); font-size: 15px; }
+  .sw { width: 12px; height: 12px; border-radius: 3px; background: var(--c); flex: none; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; font-size: 15px; line-height: 24px; padding: 0 10px;
+    border-radius: 999px; border: 1.5px solid var(--c); margin: 6px 6px 0 0; white-space: nowrap; }
+  .chip::before { content: ""; width: 9px; height: 9px; border-radius: 2px; background: var(--c); }
+  .muted { color: var(--muted); }
+  .tag { font: 14px/1.45 "DejaVu Sans Mono", monospace; color: var(--muted); border-left: 3px solid var(--c); padding: 2px 0 2px 10px; }
+  .tag b { color: var(--text); font-weight: normal; }
+
+  #title { inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+  #title .kicker { font-size: 18px; letter-spacing: .3em; text-transform: uppercase; color: var(--muted); }
+  #title h1 { font-size: 54px; font-weight: 600; margin: 18px 0 14px; letter-spacing: -.01em; }
+  #title p { margin: 4px; font-size: 26px; color: #cbd5e1; }
+  #title p.small { font-size: 19px; color: var(--muted); margin-top: 26px; }
+
+  #rail { left: 0; top: 26px; width: 1920px; display: flex; justify-content: center; gap: 34px; font-size: 17px; }
+  #rail span { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+  #rail b { width: 24px; height: 24px; border-radius: 50%; border: 1.5px solid currentColor; display: grid; place-items: center;
+    font-size: 13px; }
+  #rail span.now { color: var(--text); } #rail span.now b { background: var(--text); color: var(--bg); }
+
+  .cap { left: 0; width: 1920px; top: 958px; text-align: center; }
+  .cap div { display: inline-block; padding: 8px 26px 10px; border-radius: 12px; background: #0b1020d9; }
+  .cap b { display: block; font-size: 30px; font-weight: 600; }
+  .cap span { font-size: 19px; color: var(--muted); }
+
+  .view { position: relative; width: 540px; height: 324px; overflow: hidden; border-radius: 8px; background: #000; }
+  .view canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  .over { position: absolute; font-size: 14px; padding: 2px 8px; border-radius: 6px; background: #0b1020cc; }
+  .legend { left: 8px; bottom: 8px; display: flex; gap: 12px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; background: var(--c); }
+  .callout { position: absolute; font-size: 16px; white-space: nowrap; padding: 2px 9px; border-radius: 6px;
+    border: 1.5px solid var(--c); background: #0b1020e6; }
+
+  #cardC .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; }
+  .report h3 { margin: 0 0 8px; font-size: 16px; font-weight: 600; display: flex; gap: 8px; align-items: center; }
+  .report h3 code { font-size: 14px; color: var(--muted); font-weight: normal; }
+  .report p { margin: 0 0 5px; font-size: 16.5px; line-height: 1.5; color: #cbd5e1; }
+  .report .hl { border-radius: 4px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+
+  .quote { border: 1.5px solid var(--line); border-radius: 10px; padding: 10px 14px 12px; margin-bottom: 14px; background: var(--panel2); }
+  .quote p { margin: 6px 0 0; font-size: 19px; line-height: 1.45; }
+  .quote p b { color: #fff; }
+
+  .fact { border: 1.5px solid var(--line); border-radius: 10px; padding: 10px 14px 12px; margin-bottom: 12px; background: var(--panel2); }
+  .fact .what { display: flex; gap: 10px; align-items: baseline; font-size: 20px; }
+  .fact .what i { font-style: normal; color: var(--c); }
+  .fact .note { font-size: 15px; color: var(--muted); margin-top: 4px; }
+
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
+  .panel .hd { position: absolute; left: 22px; top: 18px; }
+  .panel .sub { position: absolute; left: 22px; top: 44px; font-size: 16px; color: var(--muted); }
+  .cls, .ind, .pbox { position: absolute; white-space: nowrap; font: 17px/1 "DejaVu Sans Mono", monospace; padding: 8px 12px;
+    border-radius: 8px; border: 1.5px solid var(--c, #334155); background: var(--panel2); }
+  .cls { color: var(--c, var(--text)); }
+  .ind { transform-origin: 50% 50%; }
+  .ind i, .cls i { font-style: normal; color: var(--c); margin-right: 7px; }
+  .prop { position: absolute; left: 82px; font: 16px/1 "DejaVu Sans Mono", monospace; white-space: nowrap; }
+  .prop span { color: var(--muted); font-family: "Noto Sans", sans-serif; margin-left: 12px; }
+  .pbox { font-size: 15px; padding: 7px 11px; }
+  .pbox.ok { color: var(--ok); }
+  svg text { font: 14px "DejaVu Sans Mono", monospace; fill: var(--muted); }
+
+  #code { left: 740px; top: 282px; width: 1120px; height: 640px; padding: 16px 20px; }
+  #code .hd .key { margin-left: auto; display: flex; gap: 14px; text-transform: none; letter-spacing: 0; }
+  #code .hd .key i { display: inline-block; width: 4px; height: 14px; background: var(--c); margin-right: 6px; vertical-align: -2px; }
+  .ln { position: relative; font: 15.5px/1.5 "DejaVu Sans Mono", monospace; white-space: pre-wrap; padding-left: 52px;
+    text-indent: -38px; color: #cbd5e1; }
+  .ln::before { content: ""; position: absolute; left: 0; top: 3px; bottom: 3px; width: 5px; border-radius: 2px;
+    background: var(--c, transparent); }
+  .ln.both::before { background: linear-gradient(var(--mask) 50%, var(--report) 50%); }
+  .ln .s { color: #fde68a; } .ln .p { color: #93c5fd; } .ln .k { color: var(--muted); }
+
+  #note { left: 60px; top: 842px; width: 650px; font-size: 16.5px; line-height: 1.45; color: #cbd5e1; padding: 12px 16px;
+    border-radius: 10px; border: 1.5px dashed #475569; }
+  #note b { color: var(--text); }
+
+  #imaging { left: 380px; top: 96px; width: 1160px; height: 846px; padding: 0; overflow: hidden; background: #fff; }
+  #imaging img { width: 1160px; height: 816px; display: block; margin-top: 30px; }
+  #imaging .hd { position: absolute; left: 20px; top: 14px; color: #475569; }
+  #imaging .hd code { color: #0f172a; }
+  #ring { width: 120px; height: 190px; border-radius: 50%; border: 4px solid var(--implant); box-shadow: 0 0 0 3px #fff; }
+  #ringLabel { font-size: 18px; padding: 3px 10px; border-radius: 6px; background: var(--implant); color: #0b1020; font-weight: 600; }
+  #viewer { left: 0; top: 0; width: 1920px; height: 1080px; }
+  #end { inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+    background: var(--bg); }
+  #end h2 { font-size: 52px; font-weight: 600; margin: 0 0 18px; }
+  #end p { margin: 4px; font-size: 24px; color: #cbd5e1; }
+  #end p.small { font-size: 18px; color: var(--muted); margin-top: 30px; }
+</style>
+
+<div id="title">
+  <div class="kicker">ToothFairy ontology</div>
+  <h1>From CBCT, mask and reports to an ontology graph</h1>
+  <p class="small">ToothFairy4, case F020</p>
+</div>
+
+<div id="rail"><span><b>1</b>Sources</span><span><b>2</b>Facts</span><span><b>3</b>Ontology</span>
+  <span><b>4</b>Patient graph</span><span><b>5</b>Visualization</span></div>
+
+<!-- scenes 1-2: the sources, then the facts read from them -->
+<div id="cardA" class="card" style="left:60px;top:96px;width:572px">
+  <div class="hd"><i class="sw" style="--c:var(--cbct)"></i>CBCT scan <code>cbct/volume.nii.gz</code></div>
+  <div class="view"><canvas id="cvA"></canvas><div class="over" id="sliceA" style="right:8px;bottom:8px"></div></div>
+</div>
+<div id="cardB" class="card" style="left:60px;width:572px">
+  <div class="hd"><i class="sw" style="--c:var(--mask)"></i>Segmentation mask <code>mask/mask.nii.gz</code></div>
+  <div class="view" id="viewB"><canvas id="cvB"></canvas>
+    <div class="over legend" id="legendB"><span><i style="--c:var(--implant)"></i>implant</span><span><i style="--c:var(--crown)"></i>crown</span>
+      <span><i style="--c:var(--tooth)"></i>teeth (FDI labels)</span><span><i style="--c:#a78bfa"></i>canal</span><span><i style="--c:#94a3b8"></i>jaw bone</span></div>
+    <div class="callout" id="calImplant" style="--c:var(--implant)">implant · label 10</div>
+    <div class="callout" id="calCrown" style="--c:var(--crown)">crown · label 9</div>
+    <svg id="calLines" width="540" height="700" style="position:absolute;left:0;top:0"></svg>
+  </div>
+  <div class="tag" id="tagMask" style="--c:var(--mask);margin-top:14px"><b>parser/mask_parser.py</b>: splits the restoration
+    labels into connected components; the implant takes the nearest absent tooth slot, the crown sits on the implant it touches</div>
+</div>
+<div id="cardC" class="card" style="left:664px;top:96px;width:1196px;height:808px">
+  <div class="hd"><i class="sw" style="--c:var(--report)"></i>Radiology reports <code>reports_en/</code>
+    <span style="text-transform:none;letter-spacing:0">· two independent readings of the same scan</span></div>
+  <div class="cols" id="reports"></div>
+</div>
+<div id="cardQ" class="card" style="left:664px;top:96px;width:572px;height:808px">
+  <div class="hd"><i class="sw" style="--c:var(--report)"></i>Report sentences</div>
+  <div id="quotes"></div>
+  <div class="tag" style="--c:var(--report);position:absolute;left:16px;right:16px;bottom:16px"><b>parser/split_reports.py,
+    report_parser.py</b>: an LLM splits each report into findings, keeping each one's sentence verbatim, then types each finding</div>
+</div>
+<div id="cardF" class="card" style="left:1268px;top:96px;width:592px;height:808px">
+  <div class="hd"><i class="sw" style="--c:var(--implant)"></i>Facts about implant 25</div>
+  <div id="facts"></div>
+</div>
+
+<!-- scenes 3-4: ontology, patient graph, Turtle -->
+<div id="ontoPanel" class="panel" style="left:60px;top:96px;width:880px;height:826px">
+  <div class="hd">Ontology <code>ontology/ontology.ttl</code></div>
+  <div class="sub">Reusable classes, each under its superclass, and properties: the same for every case</div>
+</div>
+<div id="graphPanel" class="panel" style="left:1000px;top:96px;width:860px;height:826px">
+  <div class="hd">Patient graph <code>case F020</code></div>
+  <div class="sub">This patient's individuals and their links</div>
+</div>
+<svg id="svg" width="1920" height="1080" style="left:0;top:0">
+  <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M0 0L10 5L0 10z" fill="context-stroke"/></marker></defs>
+  <g id="tree"></g><g id="typeLinks"></g><g id="edges"></g><g id="pipeArrows"></g>
+</svg>
+<div id="code" class="card">
+  <div class="hd">Turtle <code>data/ttl_report/F020.ttl</code> <span class="muted">(excerpt)</span>
+    <span class="key"><span><i style="--c:var(--mask)"></i>mask</span><span><i style="--c:var(--report)"></i>reports</span><span><i style="background:linear-gradient(var(--mask) 50%, var(--report) 50%)"></i>both</span>
+      <span><i style="--c:#e2e8f0"></i>merge</span></span></div>
+  <div id="lines"></div>
+</div>
+<div id="note"><b>References, not copies.</b> The graph holds facts, their provenance and the names of the mask and report files. It does not
+  contain the CBCT voxels or the mask geometry: a segment keeps only its bounding box, centroid and volume.</div>
+
+<!-- scene 5: the two viewers -->
+<div id="imaging" class="card"><div class="hd">CBCT + mask in 3D · <code>ToothFairy NIfTI viewer</code></div><img id="cbctImg"></div>
+<div id="ring"></div><div id="ringLabel">implant 25</div>
+<img id="viewer">
+
+<div id="end">
+  <h2>ToothFairy ontology</h2>
+  <p class="small">ToothFairy4, case F020</p>
+</div>
+
+<div class="cap" id="cap1"><div><b>One patient, three sources</b><span>A CBCT scan, its segmentation mask and two radiology reports of the same mouth</span></div></div>
+<div class="cap" id="cap2"><div><b>Extract the facts</b><span>Each fact keeps the sources that support it · FDI tooth numbers are the shared key</span></div></div>
+<div class="cap" id="cap3"><div><b>Map them to the ontology</b><span>Reusable vocabulary on the left, this patient's individuals on the right · a = rdf:type</span></div></div>
+<div class="cap" id="cap4"><div><b>One graph per patient</b><span>The merge joins mask and report findings into one Turtle file, then SHACL validates it</span></div></div>
+<div class="cap" id="cap5"><div><b>Visualization: the imaging</b><span>CBCT and mask rendered in 3D from their own files</span></div></div>
+<div class="cap" id="cap6" style="width:1380px"><div><b>Visualization: the ontology graph</b><span>The case viewer draws F020.ttl: each structure at its mask centroid, findings linked to it</span></div></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const clamp = (x) => Math.max(0, Math.min(1, x));
+const ease = (x) => { x = clamp(x); return x * x * (3 - 2 * x); };
+const ramp = (t, a, b) => ease((t - a) / (b - a));
+const win = (t, a, b, f = 0.6) => ramp(t, a, a + f) * (1 - ramp(t, b - f, b));  // in from a, out by b
+const lerp = (a, b, s) => a + (b - a) * s;
+function show(el, opacity, transform = '') {
+  el.style.visibility = opacity > 0.002 ? 'visible' : 'hidden';
+  el.style.opacity = opacity;
+  el.style.transform = transform;
+}
+const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+function svgEl(tag, attrs) {
+  const e = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  return e;
+}
+
+// scene windows, seconds
+const T = { title: [0, 4.2], sources: [3.8, 15.6], facts: [15, 31.4], onto: [31, 44.4], ttl: [44, 57.4], imaging: [57, 64.8],
+  viewer: [64, 80.9], end: [80.4, 85.5] };
+const STEPS = [[3.8, 15.2], [15.2, 31.2], [31.2, 44.2], [44.2, 57.2], [57.2, 64.6]];
+const FACT_AT = [17, 19.6, 22.2, 24.8, 27.4];
+// the turntable clip starts facing the patient and turns 0.5 degree a frame, a full turn in 720: play it from 30 degrees
+// before the front to 30 after, where implant 25 shows, and hold there; the ring is where the implant and its crown are
+// in that frame (1280x900), shown at 1160 wide in #imaging
+const TURN = { at: 57, from: -60, to: 60, ring: [676, 258], scale: 1160 / 1280, left: 380, top: 126 };
+const cbctFrame = (t) => (Math.round(Math.min(TURN.to, TURN.from + (t - TURN.at) * 30)) + D.cbctFrames) % D.cbctFrames;
+const VIEWER_SKIP = 9;  // frames of the viewer clip left out at its start
+let D;  // the case, from init()
+
+// ---- slices -----------------------------------------------------------------------------------------------------------
+const LABEL_RGBA = (l) => l === 10 ? [244, 114, 182, .7] : l === 9 ? [249, 115, 22, .7] : l === 8 ? [52, 211, 153, .6]
+  : l >= 11 && l <= 48 || l === 60 ? [96, 165, 250, .42] : l >= 111 && l <= 160 ? [37, 99, 235, .45]
+  : l === 3 || l === 4 || l >= 103 && l <= 105 ? [167, 139, 250, .55] : l === 5 || l === 6 ? [34, 211, 238, .3]
+  : l === 1 || l === 2 ? [148, 163, 184, .16] : l === 7 ? [100, 116, 139, .15] : null;
+const inBox = (x, y, b) => x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3];
+const bytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+let slices, lastA, lastB;
+function drawSlice(canvas, n, mask) {  // mask: null = grey only, else {dim, implant, crown} weights
+  const key = JSON.stringify([n, mask && Object.values(mask).map((v) => v.toFixed(2))]);
+  if (key === (mask ? lastB : lastA)) return;
+  mask ? lastB = key : lastA = key;
+  const { w, h } = D, grey = slices[n].grey, lab = slices[n].mask, img = new ImageData(w, h);
+  for (let y = 0, p = 0; y < h; y++) for (let x = 0; x < w; x++, p++) {
+    let r = grey[p], g = r, b = r;
+    const l = mask ? lab[p] : 0, c = l && LABEL_RGBA(l);
+    if (c) {
+      const edge = (x > 0 && lab[p - 1] !== l) || (x < w - 1 && lab[p + 1] !== l) || (y > 0 && lab[p - w] !== l) || (y < h - 1 && lab[p + w] !== l);
+      const ours = l === 10 && inBox(x, y, D.implantBox) ? mask.implant : l === 9 && inBox(x, y, D.crownBox) ? mask.crown : -1;
+      let a = edge && l > 2 && l !== 7 ? Math.min(1, c[3] + .45) : c[3];
+      if (ours >= 0) a = lerp(a, edge ? 1 : .85, ours);
+      else a *= 1 - mask.dim;
+      r = lerp(r, c[0], a); g = lerp(g, c[1], a); b = lerp(b, c[2], a);
+      if (ours > 0 && edge) [r, g, b] = [lerp(r, 255, .35 * ours), lerp(g, 255, .35 * ours), lerp(b, 255, .35 * ours)];
+    } else if (mask) { const k = 1 - .35 * mask.dim; r *= k; g *= k; b *= k; }
+    img.data.set([r, g, b, 255], p * 4);
+  }
+  canvas.getContext('2d').putImageData(img, 0, 0);
+}
+
+// ---- graph (scenes 3-4) -----------------------------------------------------------------------------------------------
+const KIND = { implant: '--implant', crown: '--crown', absence: '--absence', tooth: '--tooth', mask: '--mask', report: '--report' };
+const color = (kind) => kind ? `var(${KIND[kind]})` : '#cbd5e1';
+const CLASSES = [['Finding', 0], ['Restoration', 1], ['Implant', 2, 'implant'], ['ProstheticDevice', 2], ['Crown', 3, 'crown'],
+  ['ToothAbsence', 1, 'absence'], ['AnatomicalStructure', 0], ['Tooth', 1, 'tooth'], ['Source', 0],
+  ['SegmentationMask', 1, 'mask'], ['TextReport', 1, 'report']];
+const PROPS = [[':replacesTooth', 'Finding → Tooth, a sub-property of :aboutStructure'], [':aboutImplant', 'Crown → Implant'],
+  [':fromSource', 'Finding → Source'], [':aboutStructure', 'Finding → AnatomicalStructure']];
+// id, label, kind, scene 3 position, class
+// (each at its own height, so every individual's rdf:type link leaves to the left without crossing another one)
+const INDIV = [['tooth25', 'case:tooth25', 'tooth', 1530, 230, 'Tooth'], ['absence3', 'case:reportToothAbsence3', 'absence', 1190, 300, 'ToothAbsence'],
+  ['crown3', 'case:crown3', 'crown', 1200, 460, 'Crown'], ['implant2', 'case:implant2', 'implant', 1530, 570, 'Implant'],
+  ['mask', 'case:mask', 'mask', 1200, 690, 'SegmentationMask'], ['report1', 'case:report1', 'report', 1420, 770, 'TextReport'],
+  ['report2', 'case:report2', 'report', 1660, 850, 'TextReport']];
+const EDGES = [['implant2', 'tooth25', ':replacesTooth'], ['crown3', 'tooth25', ':replacesTooth'], ['crown3', 'implant2', ':aboutImplant'],
+  ['absence3', 'tooth25', ':aboutStructure'], ['implant2', 'mask', ':fromSource'], ['implant2', 'report1', ''], ['implant2', 'report2', '']];
+const C3 = [1390, 540], C4 = [372, 585], S4 = .72;  // the graph's centre in scenes 3 and 4, and its scale in scene 4
+const nodes = {};
+const rect = (el) => el.getBoundingClientRect();
+
+// ---- pipeline strip (scene 4) -----------------------------------------------------------------------------------------
+const PIPE = [['pA', 'cbct/volume.nii.gz · header', 'cbct', 60, 96], ['pB', 'mask/mask.nii.gz', 'mask', 60, 146],
+  ['pD', 'reports_en/*.txt · 2 reports', 'report', 60, 196], ['pC', 'mask_parser.py', 'mask', 470, 121],
+  ['pE', 'split_reports.py → report_parser.py (LLM)', 'report', 470, 196], ['pF', 'merge.py', null, 1000, 158],
+  ['pG', 'F020.ttl', null, 1190, 158], ['pH', 'pyshacl · shapes.ttl  ✓ conforms', 'ok', 1370, 158]];
+const PIPE_LINKS = [['pA', 'pC'], ['pB', 'pC'], ['pD', 'pE'], ['pC', 'pF'], ['pE', 'pF'], ['pF', 'pG'], ['pG', 'pH']];
+
+function init(data) {
+  D = data;
+  slices = D.slices.map((s) => ({ grey: bytes(s.grey), mask: bytes(s.mask) }));
+  for (const id of ['cvA', 'cvB']) Object.assign($(id), { width: D.w, height: D.h });
+  $('cvA').style.transform = `scale(${540 / D.w})`;
+
+  // the reports, whole, with the sentences the facts come from marked
+  $('reports').innerHTML = D.reports.map((r, n) => {
+    let html = esc(r.text.trim()).split(/\n+/).map((l) => `<p>${l}</p>`).join('');
+    D.quotes.forEach((q, i) => { if (q.report === n) html = html.replace(esc(q.text), `<span class="hl" data-q="${i}">${esc(q.text)}</span>`); });
+    return `<div class="report"><h3><i class="sw" style="--c:var(--report)"></i>Report ${n + 1} <code>${esc(r.file)}</code></h3>${html}</div>`;
+  }).join('');
+  $('quotes').innerHTML = D.quotes.map((q, i) => `<div class="quote" id="q${i}"><span class="chip" style="--c:var(--report)">report
+    ${q.report + 1} · ${esc(D.reports[q.report].file.split('/').pop())}</span><p>“${esc(q.text).replace(/\b25\b/g, '<b>25</b>')}”</p></div>`).join('');
+  const chip = (c, s) => `<span class="chip" style="--c:var(--${c})">${s}</span>`;
+  const [ci, cj, ck] = D.implant.centroid.split(' ');
+  $('facts').innerHTML = [
+    ['implant', '◆', 'Implant in tooth slot 25', chip('mask', 'mask · label 10') + chip('report', 'report 1') + chip('report', 'report 2')],
+    ['crown', '◆', 'Crown on that implant', chip('mask', 'mask · label 9') + chip('report', 'report 1')],
+    ['absence', '◆', 'Tooth 25 absent', chip('report', 'report 1') + chip('report', 'report 2'), 'no tooth labelled 25 in the mask either'],
+    ['implant', '◆', `Implant: ${(+D.implant.volume).toFixed(1)} mm³ at voxel (${ci}, ${cj}, ${ck})`, chip('mask', 'mask')],
+    ['cbct', '■', `Scan: ${D.metadata.spacing.split(' ')[0]} mm voxels, orientation ${D.metadata.orientationName}`, chip('cbct', 'CBCT image header')],
+  ].map(([c, glyph, what, chips, note], i) => `<div class="fact" id="f${i}" style="--c:var(--${c})"><div class="what"><i>${glyph}</i>${what}</div>
+    ${note ? `<div class="note">${note}</div>` : ''}<div>${chips}</div></div>`).join('');
+
+  // ontology classes and properties, patient individuals
+  CLASSES.forEach(([name, depth, kind], row) => {
+    const el = Object.assign(document.createElement('div'), { className: 'cls', innerHTML: `${kind ? '<i>◆</i>' : ''}:${name}` });
+    if (kind) el.style.setProperty('--c', color(kind));
+    Object.assign(el.style, { left: `${96 + depth * 46}px`, top: `${178 + row * 50}px` });
+    nodes[name] = { el, row, depth };
+    document.body.append(el);
+  });
+  PROPS.forEach(([name, what], row) => {
+    const el = Object.assign(document.createElement('div'), { className: 'prop', innerHTML: `${name}<span>${what}</span>` });
+    el.style.top = `${750 + row * 38}px`;
+    nodes[name] = { el, row };
+    document.body.append(el);
+  });
+  for (const [id, label, kind, x, y, cls] of INDIV) {
+    const el = Object.assign(document.createElement('div'), { className: 'ind', innerHTML: `<i>◆</i>${label}` });
+    el.style.setProperty('--c', color(kind));
+    document.body.append(el);
+    nodes[id] = { el, x, y, kind, cls };
+  }
+  for (const [a, b, label] of EDGES) {
+    const g = svgEl('g', {});
+    g.append(svgEl('line', { stroke: '#64748b', 'stroke-width': 2, 'marker-end': 'url(#arrow)' }),
+      Object.assign(svgEl('text', { 'text-anchor': 'middle' }), { textContent: label }));
+    $('edges').append(g);
+  }
+  CLASSES.forEach(([, depth], row) => { if (depth) $('tree').append(svgEl('path', { fill: 'none', stroke: '#475569', 'stroke-width': 1.5 })); });
+  for (const [id] of INDIV) $('typeLinks').append(svgEl('path', { fill: 'none', 'stroke-dasharray': '6 6' }));
+  for (const [id, label, kind, x, y] of PIPE) {
+    const el = Object.assign(document.createElement('div'), { className: `pbox${kind === 'ok' ? ' ok' : ''}`, id, textContent: label });
+    el.style.setProperty('--c', kind === 'ok' ? 'var(--ok)' : color(kind === 'cbct' ? null : kind));
+    if (kind === 'cbct') el.style.setProperty('--c', 'var(--cbct)');
+    Object.assign(el.style, { left: `${x}px`, top: `${y}px` });
+    document.body.append(el);
+  }
+  for (const _ of PIPE_LINKS) $('pipeArrows').append(svgEl('path', { fill: 'none', stroke: '#64748b', 'stroke-width': 2, 'marker-end': 'url(#arrow)' }));
+
+  // the Turtle excerpt, one gutter colour per line: what each line came from
+  // by predicate; a continuation line (an object list) is its predicate's
+  const SOURCE = { comment: 'report', boundingBox: 'mask', centroid: 'mask', segmentationLabel: 'mask', volume: 'mask',
+    filename: 'mask', ofModality: 'mask', fromSource: 'merge', replacesTooth: 'both', Implant: 'both', SegmentationMask: 'mask' };
+  let predicate = null;
+  const source = (line) => {
+    const m = line.match(/^(?:case:\w+ a :(\w+)|\s{4}(?:rdfs)?:(\w+))/);
+    if (m) predicate = m[1] ?? m[2]; else if (!/^\s{8}/.test(line)) predicate = null;
+    return SOURCE[predicate] ?? null;
+  };
+  const hl = (line) => esc(line).replace(/(&quot;|")([^"]*)(")/g, '<span class="s">"$2"</span>')
+    .replace(/(^|\s)(:\w+|rdfs:\w+|@prefix)/g, '$1<span class="p">$2</span>');
+  $('lines').innerHTML = D.turtle.split('\n').map((line) => {
+    const s = source(line);
+    return `<div class="ln${s === 'both' ? ' both' : ''}" style="--c:${s === 'mask' ? 'var(--mask)' : s === 'report' ? 'var(--report)' : s === 'merge' ? '#e2e8f0' : 'transparent'}">${hl(line) || ' '}</div>`;
+  }).join('');
+}
+
+async function render(t) {
+  // title and step rail
+  show($('title'), win(t, -1, T.title[1]), `translateY(${-10 * ramp(t, 3, 4.2)}px)`);
+  show($('rail'), win(t, STEPS[0][0], STEPS[4][1]));
+  [...$('rail').children].forEach((s, i) => s.className = t >= STEPS[i][0] && t < STEPS[i][1] ? 'now' : '');
+  [[1, 4.3, 15.2], [2, 15.6, 31], [3, 31.5, 44], [4, 44.5, 57], [5, 57.6, 64.2], [6, 65, 80.4]]
+    .forEach(([n, a, b]) => show($(`cap${n}`), win(t, a, b), `translateY(${8 * (1 - ramp(t, a, a + .6))}px)`));
+
+  // scene 1: the sources; the slices scroll from the midline to the implant's slice
+  const n = Math.round(lerp(0, D.slices.length - 1, ramp(t, 5.4, 10.4)));
+  const s1 = win(t, T.sources[0] + .4, 15.6, .7);
+  show($('cardA'), s1 * (1 - ramp(t, 15, 15.6)), `translateY(${16 * (1 - ramp(t, 4.2, 5))}px)`);
+  drawSlice($('cvA'), n, null);
+  $('sliceA').textContent = `sagittal slice i = ${D.i0 + n} · ${D.metadata.spacing.split(' ')[0]} mm voxels`;
+  show($('cardC'), win(t, 4.6, 15.8, .7), `translateY(${16 * (1 - ramp(t, 4.6, 5.4))}px)`);
+  const pick = ramp(t, 12.4, 13.4);  // the sentences the facts come from stand out
+  document.querySelectorAll('#reports p').forEach((p) => p.style.color = `rgba(203,213,225,${lerp(1, .35, pick)})`);
+  document.querySelectorAll('#reports .hl').forEach((s) => {
+    s.style.background = `rgba(165,180,252,${.28 * pick})`; s.style.color = pick > .5 ? '#fff' : '';
+  });
+
+  // scene 2: the mask card grows and zooms on the implant; quotes and facts appear
+  const z = ramp(t, 15.2, 17);
+  const cardB = $('cardB'), viewB = $('viewB'), cvB = $('cvB');
+  show(cardB, win(t, 4.9, 31.4, .7), `translateY(${16 * (1 - ramp(t, 4.9, 5.7))}px)`);
+  cardB.style.top = `${lerp(512, 96, z)}px`;
+  cardB.style.height = `${lerp(392, 808, z)}px`;
+  const vh = lerp(324, 640, z), sc = lerp(540 / D.w, 5.3, z);  // px per voxel
+  viewB.style.height = `${vh}px`;
+  const [ix, iy] = D.implantAt, [cx, cy] = D.crownAt;
+  const ox = lerp(0, 190 - ix * sc, z), oy = lerp(0, 14, z);
+  cvB.style.transform = `translate(${ox}px, ${oy}px) scale(${sc})`;
+  const fact = FACT_AT.findLastIndex((a) => t >= a);
+  const pulse = (a) => ramp(t, a, a + .5) * (.75 + .25 * Math.cos((t - a) * 5));
+  const active = (i) => fact === i ? pulse(FACT_AT[i]) : 0;
+  drawSlice(cvB, n, { dim: .7 * z, implant: Math.max(active(0), active(3), .25 * z), crown: Math.max(active(1), .25 * z) });
+  show($('legendB'), 1 - z);
+  show($('tagMask'), ramp(t, 16, 16.8));
+  // callouts beside the implant and the crown, in the zoomed view
+  const lines = [];
+  for (const [id, [x, y], ty, i] of [['calImplant', [ix, iy], 40, 0], ['calCrown', [cx, cy], 190, 1]]) {
+    const el = $(id), o = ramp(t, FACT_AT[i], FACT_AT[i] + .5) * (1 - ramp(t, 30.6, 31.2));
+    const px = ox + x * sc, py = oy + y * sc;
+    show(el, o);
+    Object.assign(el.style, { left: '345px', top: `${ty}px` });
+    if (o > 0) lines.push(`<line x1="${px + 30}" y1="${py}" x2="345" y2="${ty + 15}" stroke="${getComputedStyle(el).borderColor}" stroke-width="2" opacity="${o}"/>`);
+  }
+  $('calLines').innerHTML = lines.join('');
+  show($('calLines'), 1);
+
+  show($('cardQ'), win(t, 15.6, 31.2, .7));
+  show($('cardF'), win(t, 16, 31.2, .7));
+  const quotesOf = [D.factQuotes.implant, D.factQuotes.crown, D.factQuotes.absence, [], []][fact] ?? [];
+  D.quotes.forEach((_, i) => {
+    const on = quotesOf.includes(i) ? pulse(FACT_AT[fact]) : 0;
+    $(`q${i}`).style.borderColor = on ? `rgba(165,180,252,${on})` : '';
+    $(`q${i}`).style.boxShadow = on ? `0 0 0 ${3 * on}px rgba(165,180,252,.25)` : '';
+  });
+  FACT_AT.forEach((a, i) => {
+    show($(`f${i}`), ramp(t, a, a + .5), `translateX(${24 * (1 - ramp(t, a, a + .5))}px)`);
+    $(`f${i}`).style.borderColor = fact === i ? 'var(--c)' : '';
+  });
+
+  // scene 3: ontology on the left, the patient's individuals on the right, rdf:type links between them
+  const o3 = win(t, 31.4, 44.8, .8), g3 = win(t, 31.6, 57.4, .8), m4 = ramp(t, 44, 45.6);
+  show($('ontoPanel'), o3);
+  show($('graphPanel'), win(t, 31.6, 45, .8));
+  for (const [name, , kind] of CLASSES) {
+    const { el, row } = nodes[name], a = 32 + row * .16;
+    show(el, ramp(t, a, a + .5) * (1 - ramp(t, 44, 44.8)), `translateX(${-14 * (1 - ramp(t, a, a + .5))}px)`);
+  }
+  // subclass lines: from below each parent's left end to each child's left side
+  [...$('tree').children].forEach((path, i) => {
+    const row = CLASSES.map(([, d], r) => [d, r]).filter(([d]) => d)[i][1], depth = CLASSES[row][1];
+    const parent = CLASSES.findLastIndex(([, d], r) => r < row && d === depth - 1);
+    const p = rect(nodes[CLASSES[parent][0]].el), c = rect(nodes[CLASSES[row][0]].el), x = p.left + 18, y = c.top + c.height / 2;
+    path.setAttribute('d', `M${x} ${p.bottom}V${y}H${c.left}`);
+    path.style.opacity = ramp(t, 32 + row * .16, 32.5 + row * .16) * (1 - ramp(t, 44, 44.8));
+  });
+  for (const [name] of PROPS) { const { el, row } = nodes[name]; show(el, ramp(t, 33.8 + row * .2, 34.4 + row * .2) * (1 - ramp(t, 44, 44.8))); }
+  const pos = {};
+  INDIV.forEach(([id, , , x, y], i) => {
+    const a = 34.8 + i * .22, k = lerp(1, S4, m4);
+    pos[id] = [lerp(x, C4[0] + (x - C3[0]) * S4, m4), lerp(y, C4[1] + (y - C3[1]) * S4, m4)];
+    nodes[id].el.style.left = `${pos[id][0]}px`; nodes[id].el.style.top = `${pos[id][1]}px`;
+    show(nodes[id].el, ramp(t, a, a + .5) * g3, `translate(-50%, -50%) scale(${k * lerp(.85, 1, ramp(t, a, a + .5))})`);
+    nodes[id].el.style.boxShadow = id === 'implant2' ? `0 0 0 ${4 * win(t, 38, 44, 1)}px rgba(244,114,182,.35)` : '';
+  });
+  [...$('edges').children].forEach((g, i) => {
+    const [a, b] = EDGES[i], [x1, y1] = pos[a], [x2, y2] = pos[b], ra = rect(nodes[a].el), rb = rect(nodes[b].el);
+    // from border to border: shorten the centre-to-centre segment by each box's half extent along it
+    const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1;
+    const cut = (r) => Math.min(Math.abs(r.width / 2 / (dx / len || 1e-9)), Math.abs(r.height / 2 / (dy / len || 1e-9)));
+    const s = cut(ra) + 2, e = len - cut(rb) - 4;
+    const [line, text] = g.children;
+    const p = ramp(t, 36.4 + i * .18, 36.9 + i * .18);
+    Object.entries({ x1: x1 + dx / len * s, y1: y1 + dy / len * s, x2: x1 + dx / len * lerp(s, e, p), y2: y1 + dy / len * lerp(s, e, p) })
+      .forEach(([k, v]) => line.setAttribute(k, v));
+    line.setAttribute('stroke', a === 'implant2' || b === 'implant2' ? '#94a3b8' : '#64748b');
+    text.setAttribute('x', (x1 + x2) / 2 + (Math.abs(dx) < 10 ? 72 * lerp(1, S4, m4) : 0)); text.setAttribute('y', (y1 + y2) / 2 - 6);
+    text.setAttribute('font-size', 14 * lerp(1, S4, m4));
+    g.style.opacity = g3 * ramp(t, 36.4 + i * .18, 37.2 + i * .18);
+  });
+  [...$('typeLinks').children].forEach((path, i) => {
+    const [id, , kind, , , cls] = INDIV[i], from = rect(nodes[id].el), to = rect(nodes[cls].el);
+    const order = ['implant2', 'crown3', 'absence3', 'tooth25', 'mask', 'report1', 'report2'].indexOf(id), a = 38 + order * .4;
+    const x1 = from.left - 4, y1 = from.top + from.height / 2, x2 = to.right + 6, y2 = to.top + to.height / 2, mx = (x1 + x2) / 2;
+    path.setAttribute('d', `M${x1} ${y1}C${mx} ${y1} ${mx} ${y2} ${x2} ${y2}`);
+    path.setAttribute('stroke', id === 'implant2' ? 'var(--implant)' : color(kind));
+    path.setAttribute('stroke-width', id === 'implant2' ? 3 : 1.6);
+    path.style.opacity = (id === 'implant2' ? 1 : .55) * ramp(t, a, a + .6) * (1 - ramp(t, 44, 44.6));
+  });
+  $('svg').style.visibility = 'visible';
+
+  // scene 4: the pipeline, the graph moved left, its Turtle
+  PIPE.forEach(([id], i) => show($(id), ramp(t, 44.6 + i * .3, 45.1 + i * .3) * (1 - ramp(t, 56.8, 57.4))));
+  [...$('pipeArrows').children].forEach((path, i) => {
+    const [a, b] = PIPE_LINKS[i], ra = rect($(a)), rb = rect($(b));
+    const x1 = ra.right + 4, y1 = ra.top + ra.height / 2, x2 = rb.left - 6, y2 = rb.top + rb.height / 2, mx = (x1 + x2) / 2;
+    path.setAttribute('d', `M${x1} ${y1}C${mx} ${y1} ${mx} ${y2} ${x2} ${y2}`);
+    const at = 45.3 + PIPE.findIndex(([id]) => id === b) * .3;
+    path.style.opacity = ramp(t, at, at + .4) * (1 - ramp(t, 56.8, 57.4));
+  });
+  show($('code'), win(t, 46.2, 57.4, .7));
+  [...$('lines').children].forEach((l, i) => show(l, ramp(t, 47 + i * .2, 47.3 + i * .2)));
+  show($('note'), win(t, 52.6, 57.4, .7));
+
+  // scene 5: the 3D render of the scan and mask, then the case viewer
+  const im = win(t, T.imaging[0], 65.2, .7);
+  show($('imaging'), im, `scale(${lerp(.97, 1, ramp(t, 57, 58))})`);
+  if (im > 0) await frame($('cbctImg'), 'cbct', cbctFrame(t));
+  const held = TURN.at + (TURN.to - TURN.from) / 30, x = TURN.left + TURN.ring[0] * TURN.scale, y = TURN.top + TURN.ring[1] * TURN.scale;
+  for (const id of ['ring', 'ringLabel']) show($(id), ramp(t, held + .2, held + .8) * im);
+  Object.assign($('ring').style, { left: `${x - 60}px`, top: `${y - 95}px` });
+  Object.assign($('ringLabel').style, { left: `${x + 70}px`, top: `${y - 110}px` });
+  const v = win(t, T.viewer[0], T.viewer[1] + 2, .8);
+  show($('viewer'), v);
+  if (v > 0) await frame($('viewer'), 'viewer', Math.min(D.viewerFrames - 1, VIEWER_SKIP + Math.max(0, Math.round((t - T.viewer[0]) * 30))));
+  show($('end'), win(t, T.end[0], T.end[1] + 2, .8));
+}
+
+async function frame(img, clip, n) {  // frame n (from 0) of a clip, decoded before the screenshot
+  const src = `/${clip}/${String(n + 1).padStart(4, '0')}.jpg`;
+  if (img.getAttribute('src') !== src) { img.setAttribute('src', src); await img.decode(); }
+}
+</script>

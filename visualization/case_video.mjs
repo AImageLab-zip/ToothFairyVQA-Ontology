@@ -1,0 +1,162 @@
+// Video of one mouth graph in the ToothFairy viewer's case view (anatomical layout, dental chart above, details panel
+// on the right), rendered in headless Chrome. A cursor sways the view with a drag, points at the given findings (node
+// ids, e.g. reportCaries5 crown2) for their tooltips, then clicks the last one (e.g. implant2), which the viewer
+// selects as on a real click. Usage:
+//   node visualization/case_video.mjs CASE.ttl OUT.mp4 FINDING... CLICKED
+// Starts ontology_viz.py on a temporary folder holding only CASE.ttl, so the background SHACL check covers just that case.
+// The page's clock is faked once it has settled, so every frame is 1/30 s of page time however slow the capture.
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import fs from "node:fs";
+import { createRequire } from "node:module";
+import os from "node:os";
+import path from "node:path";
+
+// seconds: still at first, the drag that sways the view, the cursor moving to a finding and resting on it, the clicked
+// finding on screen (zooming in on it for the first ZOOM)
+const FPS = 30, INTRO = 1, SWAY = 5, GLIDE = 1, DWELL = 1.2, HOLD = 8, ZOOM = 1.5;
+const ELEVATION = 12, SWAY_DEG = 30;  // camera height above the occlusal plane; how far the drag turns the view each way
+const FIT = 0.7;  // camera distance, as a share of the viewer's Fit: it fits a bounding sphere, with wide margins
+const [ttl, out, ...findings] = process.argv.slice(2);
+if (!findings.length) throw new Error("usage: node case_video.mjs CASE.ttl OUT.mp4 FINDING... CLICKED");
+
+const npx = path.join(os.homedir(), ".npm/_npx");  // playwright-core: $PLAYWRIGHT_CORE, else npx's cache, else node_modules
+const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE
+  ?? fs.readdirSync(npx).map((d) => path.join(npx, d, "node_modules/playwright-core")).find(fs.existsSync) ?? "playwright-core");
+
+const cases = fs.mkdtempSync(path.join(os.tmpdir(), "case-video-"));
+fs.copyFileSync(ttl, path.join(cases, path.basename(ttl)));  // a copy: the server refuses paths that resolve out of the folder
+const server = spawn("python", [path.join(import.meta.dirname, "ontology_viz.py"), "--cases", cases, "--port", "0"],
+  { stdio: ["ignore", "pipe", "inherit"] });
+let port;
+for await (const chunk of server.stdout) if ((port = /127\.0\.0\.1:(\d+)/.exec(chunk)?.[1])) break;
+
+const browser = await chromium.launch({ executablePath: "/usr/bin/google-chrome",
+  args: ["--use-angle=vulkan", "--enable-features=Vulkan", "--ignore-gpu-blocklist", "--enable-gpu"] });
+try {
+  // 1280x720 page at 1.5x: a 1920x1080 video whose text stays readable on a projector
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1.5 });
+  page.on("pageerror", (e) => console.error(e));
+  await page.addInitScript(() => localStorage.setItem("toothfairy-case-viewer", JSON.stringify({
+    hiddenPreds: ["hasStructure", "fromSource"],  // provenance links: the details panel lists them
+    hidden: { kind: ["SegmentedStructure", "Pulp", "ToothPosition", "SidePosition", "JawPosition",  // the viewer's defaults
+      "Patient", "CBCT", "Metadata", "SegmentationMask", "TextReport",  // the records: linked to no finding now
+      "Jawbone", "AlveolarCanal", "IncisiveCanal", "LingualCanal", "MaxillarySinus"] } })));  // only teeth and findings
+  await page.route((url) => url.pathname === "/", async (route) => {
+    let html = await (await route.fetch()).text();
+    for (const [anchor, replacement] of [
+      ["graph.scene().add(frame);", "graph.scene().add(frame); window.__graph = graph; window.__frame = frame;"],  // for the script
+      ["${D.frame ? frameOverview(D.frame) : ''}", ""],  // the image-orientation check: for the dataset, not for an audience
+    ]) {
+      if (html.split(anchor).length !== 2) throw new Error(`anchor not found exactly once in index.html: ${anchor}`);
+      html = html.replace(anchor, () => replacement);
+    }
+    route.fulfill({ body: html, contentType: "text/html" });
+  });
+  await page.goto(`http://127.0.0.1:${port}/?case=${encodeURIComponent(path.basename(ttl, ".ttl"))}`);
+  await page.addStyleTag({ content: `header, #side, .bar { display: none !important; }
+    main { grid-template-columns: minmax(0, 1fr) 360px !important; height: 100vh !important; }` });
+  await page.evaluate(() => document.body.insertAdjacentHTML("beforeend", `
+    <svg id="cursor" width="24" height="24" viewBox="0 0 16 16" style="position:fixed;z-index:99;pointer-events:none;display:none">
+      <path d="M1 1v12l3.4-3.1L7 15l2-.9-2.5-5.1H11z" fill="#fff" stroke="#000" stroke-width="1" stroke-linejoin="round"/></svg>
+    <div id="ripple" style="position:fixed;z-index:98;pointer-events:none;border:3px solid #fff;border-radius:50%;display:none"></div>`));
+  await page.waitForFunction(() => /SHACL validation(?!validating)/.test(document.getElementById("details").textContent),
+    null, { timeout: 120000 });
+  await page.waitForTimeout(7000);  // the force layout of the floating nodes, reheated by the SHACL results, cools in 6 s
+  const view = await page.evaluate(() => {
+    window.__frame.visible = false;  // the image-origin arrows: a header check, not for an audience
+    window.__graph.zoomToFit(0, 30);  // every node shown: the teeth, and the findings floating next to them
+    const t = window.__graph.controls().target, c = window.__graph.camera().position;
+    return { target: { x: t.x, y: t.y, z: t.z }, distance: c.distanceTo(t) };
+  });
+  view.distance *= FIT;
+  await page.clock.install();
+
+  const ff = spawn("ffmpeg", ["-y", "-loglevel", "error", "-f", "image2pipe", "-framerate", String(FPS), "-i", "-",
+    "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p", out], { stdio: ["pipe", "inherit", "inherit"] });
+  const tick = async () => {  // one frame of page time, captured
+    await page.clock.runFor(1000 / FPS);
+    if (!ff.stdin.write(await page.screenshot())) await once(ff.stdin, "drain");
+  };
+  const orbit = (az, target = view.target, distance = view.distance) => page.evaluate(({ t, d, az, el }) =>
+    window.__graph.cameraPosition({ x: t.x + d * Math.sin(az) * Math.cos(el), y: t.y + d * Math.sin(el),
+      z: t.z + d * Math.cos(az) * Math.cos(el) }, t, 0), { t: target, d: distance, az, el: (ELEVATION * Math.PI) / 180 });
+  const ease = (s) => s * s * (3 - 2 * s);
+  const lerp = (a, b, s) => Object.fromEntries(Object.keys(b).map((k) => [k, a[k] + (b[k] - a[k]) * s]));
+  const pointer = (p) => page.evaluate(({ x, y, ring }) => {  // the drawn cursor (headless Chrome draws none) and click ripple
+    Object.assign(document.getElementById("cursor").style, { display: x === null ? "none" : "", left: `${x - 2}px`, top: `${y - 2}px` });
+    const r = document.getElementById("ripple").style, size = 12 + 50 * ring;
+    Object.assign(r, { display: ring === null ? "none" : "", left: `${x - size / 2}px`, top: `${y - size / 2}px`,
+      width: `${size}px`, height: `${size}px`, opacity: String(1 - ring) });
+  }, { ring: null, ...p });
+  let at;  // where the cursor is
+  const glide = async (to, seconds) => {  // the real pointer too: the graph's hover tooltip and its drag rotation follow it
+    const from = at, n = Math.round(seconds * FPS);
+    for (let i = 1; i <= n; i++) {
+      at = lerp(from, to, ease(i / n));
+      await page.mouse.move(at.x, at.y);
+      await pointer(at);
+      await tick();
+    }
+  };
+  const still = async (seconds) => { for (let i = 0; i < seconds * FPS; i++) await tick(); };
+
+  await orbit(0);
+  const box = await page.evaluate(() => {
+    const r = document.getElementById("graph").getBoundingClientRect();
+    return { left: r.left, top: r.top, width: r.width, height: r.height };
+  });
+  // the drag starts in an empty corner, not on a node (that would drag the node); a drag across the graph's height
+  // turns the view a full circle
+  at = { x: box.left + box.width * 0.85, y: box.top + box.height * 0.9 };
+  await pointer(at);
+  await still(INTRO);
+  const dx = (box.height * SWAY_DEG) / 360;
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await glide({ x: at.x + dx, y: at.y }, SWAY / 4);
+  await glide({ x: at.x - 2 * dx, y: at.y }, SWAY / 2);
+  await glide({ x: at.x + dx, y: at.y }, SWAY / 4);
+  await page.mouse.up();
+  await orbit(0);  // back where it started, to the rounding
+
+  const spots = await page.evaluate((ids) => ids.map((id) => {
+    const n = window.__graph.graphData().nodes.find((n) => n.id === id), r = document.getElementById("graph").getBoundingClientRect();
+    if (!n) return null;
+    const p = window.__graph.graph2ScreenCoords(n.x, n.y, n.z);
+    return { x: r.left + p.x, y: r.top + p.y };
+  }), findings);
+  if (spots.includes(null)) throw new Error(`no visible node ${findings[spots.indexOf(null)]}`);
+  for (const spot of spots.slice(0, -1)) {
+    await glide(spot, GLIDE);
+    await still(DWELL);
+  }
+  const clicked = spots.at(-1);
+  await glide(clicked, GLIDE);
+  await page.mouse.down();
+  await page.mouse.up();
+  // the viewer then flies to the node from outside the mouth, which for an upper tooth is from above, on a real-time
+  // tween: let it end unseen, and zoom in from the front instead
+  await page.waitForTimeout(1000);
+  await page.clock.runFor(1000 / FPS);
+  const shown = await page.evaluate(() => document.querySelector("#details h2")?.textContent);
+  if (shown === path.basename(ttl, ".ttl")) throw new Error(`the click on ${findings.at(-1)} selected nothing`);
+  const node = await page.evaluate((id) => {
+    const { x, y, z } = window.__graph.graphData().nodes.find((n) => n.id === id);
+    return { x, y, z };
+  }, findings.at(-1));
+  for (let i = 0; i < HOLD * FPS; i++) {
+    const e = ease(Math.min(1, i / (ZOOM * FPS)));
+    await orbit(0, lerp(view.target, node, e), view.distance * (1 - 0.15 * e));
+    if (i === 15) await page.mouse.move(0, 0);  // away from the moving graph: no stray tooltip
+    await pointer(i < 15 ? { ...clicked, ring: i / 15 } : { x: null });
+    await tick();
+  }
+  ff.stdin.end();
+  const [code] = await once(ff, "exit");
+  if (code) throw new Error(`ffmpeg exited with ${code}`);
+} finally {
+  await browser.close();
+  server.kill();
+  fs.rmSync(cases, { recursive: true });
+}

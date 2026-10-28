@@ -23,9 +23,9 @@ REPORTS = [("X001/reports_en/a.txt", "Absence of teeth 36, 37.\nPrevious extract
            ("X001/reports_en/b.txt", "Prosthetic crown on tooth 46. Complete removable denture in the upper arch.")]
 
 
-def finding(type, about=(), supports=(), replaces=(), jaw="", quotes=()):
+def finding(type, about=(), supports=(), replaces=(), jaw="", quotes=(), sinus=(), quality=""):
     return {"type": type, "about": list(about), "supports": list(supports), "replaces": list(replaces), "jaw": jaw,
-            "quotes": list(quotes)}
+            "sinus": list(sinus), "quality": quality, "quotes": list(quotes)}
 
 
 FINDINGS = [
@@ -57,7 +57,7 @@ def test_report_parser():
     [denture] = of(TF.RemovableProsthesis)
     assert teeth(denture) == ["jawboneUpper"] and sources(denture) == ["report2"]
     assert of(TF.Bridge) == [] and of(TF.PostAndCore) == []
-    assert [w.split(" dropped: ")[1].split(":")[0] for w in warnings] == ["no quote found in the reports"] * 2 + ["no tooth or jaw"]  # bridge, its pontic
+    assert [w.split(" dropped: ")[1].split(":")[0] for w in warnings] == ["no quote found in the reports"] * 2 + ["no tooth, jaw or sinus"]  # bridge, its pontic
     assert (N.report2, TF.filename, Literal("X001/reports_en/b.txt")) in g
     assert validate(g, shacl_graph=SHAPES, ont_graph=ONTOLOGY, inference="rdfs")[0]  # no mask: no cross-checks
 
@@ -198,8 +198,92 @@ def test_probable():
     assert absent == {"tooth32": ["mask", "report1"], "tooth46": ["report1"]} and len(dropped) == 1
     assert not list(g.subjects(TF.probable, None))
 
+    # without a mask, a probable absence stands unless a report names the tooth; a bridge's span does not
+    reports = [("X001/reports_en/a.txt", "Near-total edentulism of the 3rd quadrant. Filling of 32. Bridge from 31 to 33.")]
+    g = to_graph("X001", reports, [finding("ToothAbsence", about=[31, 32], quotes=["Near-total edentulism of the 3rd quadrant"]),
+                                   finding("Filling", about=[32], quotes=["Filling of 32"]),
+                                   finding("Bridge", about=[31, 32, 33], quotes=["Bridge from 31 to 33"])], lambda msg: None)
+    merge.confirm_probable(g, "X001", lambda msg: None)
+    assert [str(g.value(a, TF.aboutStructure)).split("#")[1] for a in g.subjects(RDF.type, TF.ToothAbsence)] == ["tooth31"]
+
+
+def test_by_key():
+    """Fillings, endodontic treatments, caries, periapical lesions and sinus pathologies are one per tooth or sinus,
+    merged on it alone: an unjudged or "inadequate" treatment joins the finer judged one, differently judged ones
+    stay apart. One about a tooth its quotes do not name is dropped. The merge leaves them be."""
+    reports = [("X001/reports_en/a.txt", "Endodontic treatment of 46 and 36, adequate on 36. Periapical lesions at "
+                                         "31-32. Bilateral mucosal thickening of the maxillary sinuses. Caries on 15. Caries on almost all teeth."),
+               ("X001/reports_en/b.txt", "Root canal filling of 46 short of the apex. Inadequate endodontic treatment of 36. "
+                                         "Endodontic treatment of 47, inadequate, overfilled.")]
+    a, b = "Endodontic treatment of 46 and 36, adequate on 36", "Root canal filling of 46 short of the apex"
+    g = to_graph("X001", reports, [
+        finding("EndodonticTreatment", about=[46], quotes=[a]),
+        finding("EndodonticTreatment", about=[36], quality="adequate", quotes=[a]),
+        finding("EndodonticTreatment", about=[46], quality="underfilled", quotes=[b]),
+        finding("EndodonticTreatment", about=[36], quality="inadequate", quotes=["Inadequate endodontic treatment of 36"]),
+        finding("EndodonticTreatment", about=[47], quality="inadequate", quotes=["Endodontic treatment of 47, inadequate"]),
+        finding("EndodonticTreatment", about=[47], quality="overfilled", quotes=["Endodontic treatment of 47, inadequate, overfilled"]),
+        finding("PeriapicalLesion", about=[31, 32], quotes=["Periapical lesions at 31-32"]),
+        finding("SinusPathology", about=[26], sinus=["left", "right"], quotes=["Bilateral mucosal thickening"]),  # 26: ignored
+        finding("Caries", about=[15], sinus=["left"], quality="overfilled", quotes=["Caries on 15"]),  # sinus, quality: ignored
+        finding("Caries", about=[11, 12], quotes=["Caries on almost all teeth"])])  # teeth not named: dropped
+    about = lambda node: [str(o).split("#")[1] for o in g.objects(node, TF.aboutStructure)]
+    sources = lambda node: sorted(str(o).split("#")[1] for o in g.objects(node, TF.fromSource))
+    endo = sorted((about(e), str(g.value(e, TF.treatmentQuality)), sources(e)) for e in g.subjects(RDF.type, TF.EndodonticTreatment))
+    assert endo == [(["tooth36"], "adequate", ["report1"]), (["tooth36"], "inadequate", ["report2"]),
+                    (["tooth46"], "underfilled", ["report1", "report2"]), (["tooth47"], "overfilled", ["report2"])]
+    assert sorted(about(f) for f in g.subjects(RDF.type, TF.PeriapicalLesion)) == [["tooth31"], ["tooth32"]]
+    assert sorted(about(f) for f in g.subjects(RDF.type, TF.SinusPathology)) == [["maxillarySinusLeft"], ["maxillarySinusRight"]]
+    [caries] = g.subjects(RDF.type, TF.Caries)
+    assert about(caries) == ["tooth15"] and g.value(caries, TF.treatmentQuality) is None
+    assert merge.describe(g) == {}
+    conforms, _, report = validate(g, shacl_graph=SHAPES, ont_graph=ONTOLOGY, inference="rdfs", allow_warnings=True)
+    assert conforms and "another endodontic treatment of tooth 36" in report
+
+
+def test_free():
+    """--free asks only about the phrases that may name a BY_KEY finding, and keeps only those."""
+    sentence = "Crown on 26, endodontic treatment of 26."
+    found = {"reports": [{"file": "X001/reports_en/a.txt", "text": sentence, "sentences": [
+        {"sentence": sentence, "findings": ["Crown on tooth 26.", "Endodontic treatment of tooth 26."]}]}]}
+    asked = []
+    report_parser.ask = lambda prompt, schema: (asked.append(prompt), ({"findings": [
+        finding("Crown", about=[26]), finding("EndodonticTreatment", about=[26])]}, 1))[1]
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "X001.json").write_text(json.dumps(found))
+        g, _ = report_parser.parse(Path(tmp) / "X001.json", free=True)
+    assert len(asked) == 1 and "Endodontic treatment of tooth 26." in asked[0]
+    assert not list(g.subjects(RDF.type, TF.Crown)) and len(list(g.subjects(RDF.type, TF.EndodonticTreatment))) == 1
+
+
+def test_retry():
+    """A request the endpoint drops is sent again; the last failure is raised."""
+    import urllib.error
+    once, sleep, calls = report_parser.ask_once, report_parser.time.sleep, []
+
+    def flaky(prompt, schema):
+        calls.append(prompt)
+        if len(calls) < 3:
+            raise urllib.error.HTTPError("url", 502, "Bad Gateway", {}, None)
+        return {"ok": True}, 1
+    report_parser.time.sleep = lambda s: None
+    try:
+        report_parser.ask_once = flaky
+        assert report_parser.ask("p", {}) == ({"ok": True}, 1) and len(calls) == 3
+        report_parser.ask_once = lambda prompt, schema: (_ for _ in ()).throw(ConnectionResetError(104, "reset"))
+        try:
+            report_parser.ask("p", {})
+            assert False, "the last failure is raised"
+        except ConnectionResetError:
+            pass
+    finally:
+        report_parser.ask_once, report_parser.time.sleep = once, sleep
+
 
 if __name__ == "__main__":
+    test_retry()
+    test_free()
+    test_by_key()
     test_probable()
     test_report_parser()
     test_parse()

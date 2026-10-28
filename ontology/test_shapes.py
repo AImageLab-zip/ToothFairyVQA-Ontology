@@ -42,6 +42,7 @@ MASKED = GAP + ' :pt :hasModality :cbct . :cbct a :CBCT . :m :ofModality :cbct .
 segs = lambda *ns: ' '.join(f':s{n} a :SegmentedStructure ; :aboutStructure :t{n} ; :fromSource :m .' for n in ns)
 REPORT = ' :r a :TextReport ; :filename "a.txt" .'
 CROWNS = ' :c35 a :Crown ; :aboutStructure :t35 ; :fromSource :m . :c37 a :Crown ; :aboutStructure :t37 ; :fromSource :m .'  # mask crowns on the abutments 35 and 37
+SINUS = ':pt a :Patient ; :hasStructure :s . :s a :MaxillarySinus ; :hasPosition [ ' + side('left', 'upper') + ' ] . '  # the left sinus
 
 VALID = [
     ':m a :Metadata .',  # every property is optional
@@ -96,6 +97,15 @@ VALID = [
     GAP + ' :d a :RemovableProsthesis ; :supportTooth :t35, :t37 ; :replacesTooth :t36 ; :fromSource :r .' + REPORT,  # partial
     ':pt a :Patient ; :hasStructure :j . :j a :Jawbone ; :hasPosition [ ' + jaw('lower') + ' ] . :d a :RemovableProsthesis ; :aboutStructure :j ; :fromSource :r .' + REPORT,  # complete denture
     GAP + ' :c a :Crown ; :aboutStructure :t36 ; :fromSource :r .' + REPORT,  # no mask for this patient: nothing to check
+    # findings no mask segments: one tooth or sinus each
+    TOOTH + ' :f a :Filling ; :aboutStructure :t ; :fromSource :r .' + REPORT,
+    TOOTH + ' :e a :EndodonticTreatment ; :aboutStructure :t ; :fromSource :r ; :treatmentQuality "underfilled" .' + REPORT,
+    TOOTH + ' :c a :Caries ; :aboutStructure :t ; :fromSource :r . :l a :PeriapicalLesion ; :aboutStructure :t ; :fromSource :r .' + REPORT,
+    SINUS + ':f a :SinusPathology ; :aboutStructure :s ; :fromSource :r .' + REPORT,
+    # they need the natural tooth: a crown on it, a guessed absence or a pontic over its root do not contradict it
+    TOOTH + ' :c a :Crown ; :aboutStructure :t ; :fromSource :r . :k a :Caries ; :aboutStructure :t ; :fromSource :r .' + REPORT,
+    TOOTH + ' :a a :ToothAbsence ; :aboutStructure :t ; :fromSource :r ; :probable true . :f a :Filling ; :aboutStructure :t ; :fromSource :r .' + REPORT,
+    GAP + ' :b a :Bridge ; :supportTooth :t35, :t37 ; :replacesTooth :t36 ; :fromSource :r . :a a :ToothAbsence ; :aboutStructure :t36 ; :fromSource :r . :e a :EndodonticTreatment ; :aboutStructure :t36 ; :fromSource :r .' + REPORT,
 ]
 INVALID = [
     ':m a :Metadata ; :spacing "0.3, 0.3, 0.3" .',          # commas
@@ -196,6 +206,11 @@ INVALID = [
     # a tooth absence is about exactly one tooth
     GAP + ' :a a :ToothAbsence ; :aboutStructure :t35, :t36 ; :fromSource :r .' + REPORT,
     PULP + ' :a a :ToothAbsence ; :aboutStructure :p ; :fromSource :r .' + REPORT,
+    # so are a filling, an endodontic treatment, caries and a periapical lesion; a sinus pathology about one sinus
+    GAP + ' :c a :Caries ; :aboutStructure :t35, :t36 ; :fromSource :r .' + REPORT,
+    TOOTH + ' :f a :SinusPathology ; :aboutStructure :t ; :fromSource :r .' + REPORT,
+    TOOTH + ' :e a :EndodonticTreatment ; :aboutStructure :t ; :fromSource :r ; :treatmentQuality "bad" .' + REPORT,
+    TOOTH + ' :e a :EndodonticTreatment ; :aboutStructure :t ; :fromSource :r ; :treatmentQuality "adequate", "underfilled" .' + REPORT,
 ]
 # a restoration about no tooth (the mask parser's jawbone fallback): only a warning
 JAW = ':pt a :Patient ; :hasStructure :j . :j a :Jawbone ; :hasPosition [ ' + jaw('lower') + ' ] . :m a :SegmentationMask ; :filename "a.nii.gz" . '
@@ -221,11 +236,17 @@ WARNING = [
     MASKED + segs(35, 37) + ' :mi a :Implant ; :replacesTooth :t36 ; :fromSource :m . :i a :Implant ; :replacesTooth :t36 ; :fromSource :r .' + REPORT,
     GAP + ' :c1 a :Crown ; :aboutStructure :t35 ; :fromSource :r . :c2 a :Crown ; :aboutStructure :t35 ; :fromSource :r2 .' + REPORT + ' :r2 a :TextReport ; :filename "b.txt" .',
     MASKED + segs(35, 37) + ' :c a :Crown ; :aboutStructure :t35 ; :fromSource :m, :r . :c2 a :Crown ; :aboutStructure :t35 ; :fromSource :r2 .' + REPORT + ' :r2 a :TextReport ; :filename "b.txt" .',
+    # a filling, caries, endodontic treatment or periapical lesion where an implant stands, or on a tooth stated absent
+    GAP + ' :i a :Implant ; :replacesTooth :t36 ; :fromSource :r . :k a :Caries ; :aboutStructure :t36 ; :fromSource :r .' + REPORT,
+    GAP + ' :a a :ToothAbsence ; :aboutStructure :t36 ; :fromSource :r . :e a :EndodonticTreatment ; :aboutStructure :t36 ; :fromSource :r .' + REPORT,
 ]
-# a finding about a present tooth the patient's mask does not segment: only an info
+# only an info: two endodontic treatments of a tooth judged differently (several canals?), and a finding about a
+# present tooth the patient's mask does not segment
 INFO = [
+    GAP + ' :e1 a :EndodonticTreatment ; :aboutStructure :t35 ; :treatmentQuality "adequate" ; :fromSource :r . :e2 a :EndodonticTreatment ; :aboutStructure :t35 ; :treatmentQuality "inadequate" ; :fromSource :r2 .' + REPORT + ' :r2 a :TextReport ; :filename "b.txt" .',
     MASKED + segs(35, 37) + ' :p a :PostAndCore ; :aboutStructure :t36 ; :fromSource :r .' + REPORT,
     MASKED + segs(37) + CROWNS + ' :b a :Bridge ; :supportTooth :t35, :t37 ; :replacesTooth :t36 ; :fromSource :m .',
+    MASKED + segs(35, 37) + ' :c a :Caries ; :aboutStructure :t36 ; :fromSource :r .' + REPORT,
 ]
 
 

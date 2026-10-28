@@ -14,6 +14,8 @@ finding (each has its own geometry), are chained by shared teeth and give no too
 replaces; a bridge given only by its span agrees with any role). The merged finding keeps the node of its mask
 finding, and so its geometry, and gets the sources, tooth roles and quotes of all. Findings that disagree stay
 apart, each with its own source: shapes.ttl flags them for a clinician to decide (:SourcesDisagreeShape).
+Fillings, endodontic treatments, caries, periapical lesions and sinus pathologies are left as they are: no mask
+segments them, and report_parser merged them already on their tooth or sinus (report_parser.BY_KEY).
 """
 import argparse
 import json
@@ -25,7 +27,7 @@ from pathlib import Path
 from rdflib import RDF, RDFS, Graph
 
 from mask_parser import TF
-from report_parser import ARCHES, ask
+from report_parser import ARCHES, BY_KEY, ask
 
 ROLES = {TF.aboutStructure: "about", TF.supportTooth: "supports", TF.replacesTooth: "replaces"}
 GEOMETRY = (TF.boundingBox, TF.centroid, TF.volume, TF.segmentationLabel)
@@ -56,12 +58,12 @@ def local(t):
 
 
 def describe(g):
-    """{finding node: description for the LLM} of the case's findings, segments aside."""
+    """{finding node: description for the LLM} of the case's findings, segments and BY_KEY classes aside."""
     fdi = lambda t: g.value(g.value(t, TF.hasPosition), TF.fdiNumber)
     out = {}
     for f in sorted(set(g.subjects(TF.fromSource, None))):
         types = [local(c) for c in g.objects(f, RDF.type)]
-        if "SegmentedStructure" in types:
+        if {"SegmentedStructure", *BY_KEY} & set(types):
             continue
         d = out[f] = {"id": local(f), "class": types[0], "sources": sorted(str(g.value(s, TF.filename)) for s in g.objects(f, TF.fromSource))}
         for p, role in ROLES.items():
@@ -73,23 +75,26 @@ def describe(g):
 
 
 def confirm_probable(g, case, warn):
-    """Resolves the probable tooth absences (teeth read into a vague statement) against the case's mask: where the
-    mask shows the tooth (a segment of it, or a mask finding on it or supported by it) the absence is dropped;
-    elsewhere it stands, no longer probable, with the mask as a second source. Without a mask they stay probable."""
+    """Resolves the probable tooth absences (teeth read into a vague statement). Where the mask shows the tooth (a
+    segment of it, or a mask finding on it or supported by it), or a finding of a report names it (a filling on it,
+    an abutment...; not a bridge given by its span, which holds its pontics), the absence is dropped; elsewhere it
+    stands, no longer probable, with the mask as a second source. Without a mask they stay probable."""
     masks = set(g.subjects(RDF.type, TF.SegmentationMask))
-    if not masks:
-        return
-    shown = {t for f in set(g.subjects(TF.fromSource, None)) if set(g.objects(f, TF.fromSource)) & masks
+    findings = set(g.subjects(TF.fromSource, None))
+    shown = {t for f in findings if set(g.objects(f, TF.fromSource)) & masks
              for p in (TF.aboutStructure, TF.supportTooth) for t in g.objects(f, p)}
+    named = {t for f in findings if (f, TF.probable, None) not in g and (f, RDF.type, TF.ToothAbsence) not in g
+             for p in (TF.supportTooth,) + (() if (f, RDF.type, TF.Bridge) in g else (TF.aboutStructure,))
+             for t in g.objects(f, p)}
     for f in list(g.subjects(TF.probable, None)):
         if (f, RDF.type, TF.ToothAbsence) not in g or not g.value(f, TF.probable).toPython():
             continue
         tooth = g.value(f, TF.aboutStructure)
-        if tooth in shown:
-            warn(f"{case}: probable absence of {local(tooth)} dropped: the mask shows it")
+        if tooth in shown | named:
+            warn(f"{case}: probable absence of {local(tooth)} dropped: {'the mask shows it' if tooth in shown else 'a report names it'}")
             g.remove((f, None, None))
             g.remove((None, None, f))
-        else:
+        elif masks:
             g.remove((f, TF.probable, None))
             for m in masks:
                 g.add((f, TF.fromSource, m))

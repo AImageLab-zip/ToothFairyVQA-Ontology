@@ -199,14 +199,52 @@
             }""" ;
     ] .
 
-:ToothAbsenceShape a sh:NodeShape ;
-    sh:targetClass :ToothAbsence ;
+# Two endodontic treatments of one tooth are kept apart when judged differently (parser/report_parser.py). From
+# different sources, only an info: on a tooth with several canals both judgements may be right.
+:EndodonticJudgementsDisagreeShape a sh:NodeShape ;
+    sh:targetClass :EndodonticTreatment ;
+    sh:severity sh:Info ;
+    sh:sparql [
+        sh:message "treatmentQuality: {?other}, another endodontic treatment of tooth {?fdi}, comes from another source and judges it differently." ;
+        sh:prefixes <https://ditto.ing.unimore.it/toothfairy/ontology> ;
+        sh:select """
+            SELECT DISTINCT $this ?other ?fdi WHERE {
+                $this :aboutStructure ?tooth .
+                ?o a :EndodonticTreatment ; :aboutStructure ?tooth ; :fromSource ?source .
+                FILTER (!sameTerm($this, ?o))
+                FILTER NOT EXISTS { $this :fromSource ?source }
+                ?tooth a :Tooth ; :hasPosition/:fdiNumber ?fdi .
+                BIND (STRAFTER(STR(?o), "#") AS ?other)
+            }""" ;
+    ] .
+
+:OneToothShape a sh:NodeShape ;
+    sh:targetClass :ToothAbsence , :Filling , :EndodonticTreatment , :Caries , :PeriapicalLesion ;
     sh:property [
         sh:path :aboutStructure ;
         sh:minCount 1 ;
         sh:maxCount 1 ;
         sh:class :Tooth ;
-        sh:message "aboutStructure: a tooth absence is about exactly one tooth, its slot." ;
+        sh:message "aboutStructure: a tooth absence, filling, endodontic treatment, caries or periapical lesion is about exactly one tooth." ;
+    ] .
+
+:EndodonticTreatmentShape a sh:NodeShape ;
+    sh:targetClass :EndodonticTreatment ;
+    sh:property [
+        sh:path :treatmentQuality ;
+        sh:maxCount 1 ;
+        sh:in ( "adequate" "inadequate" "underfilled" "overfilled" ) ;
+        sh:message "treatmentQuality: at most one of \"adequate\", \"inadequate\", \"underfilled\" or \"overfilled\"." ;
+    ] .
+
+:SinusPathologyShape a sh:NodeShape ;
+    sh:targetClass :SinusPathology ;
+    sh:property [
+        sh:path :aboutStructure ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:class :MaxillarySinus ;
+        sh:message "aboutStructure: a sinus pathology is about exactly one maxillary sinus." ;
     ] .
 
 # A tooth the mask segments is there: a finding saying it is absent contradicts the mask.
@@ -221,6 +259,45 @@
                 $this :aboutStructure ?tooth .
                 ?segment a :SegmentedStructure ; :aboutStructure ?tooth .
                 ?tooth a :Tooth ; :hasPosition/:fdiNumber ?fdi .
+            }""" ;
+    ] .
+
+# A filling, caries, an endodontic treatment or a periapical lesion needs the natural tooth, its crown or its root.
+# An implant replaces both. Matched through the implant, not a crown on it: one splint can rest on implants and on
+# natural teeth.
+:ImplantToothFindingShape a sh:NodeShape ;
+    sh:targetClass :Filling , :EndodonticTreatment , :Caries , :PeriapicalLesion ;
+    sh:severity sh:Warning ;
+    sh:sparql [
+        sh:message "aboutStructure: {?implant}, an implant, stands in the place of tooth {?fdi}: no natural tooth is there for this finding, one of the two names the wrong tooth." ;
+        sh:prefixes <https://ditto.ing.unimore.it/toothfairy/ontology> ;
+        sh:select """
+            SELECT $this ?implant ?fdi WHERE {
+                $this :aboutStructure ?tooth .
+                ?i a :Implant ; :replacesTooth ?tooth .
+                ?tooth a :Tooth ; :hasPosition/:fdiNumber ?fdi .
+                BIND (STRAFTER(STR(?i), "#") AS ?implant)
+            }""" ;
+    ] .
+
+# Nor can it be on a tooth stated absent: a root remnant is not an absence (:ToothAbsence). Left out: a probable
+# absence (a guess), a tooth the mask segments (:AbsentToothSegmentedShape flags the absence), and a tooth something
+# replaces: an implant (:ImplantToothFindingShape), a pontic or a denture, under which a root can stay.
+:AbsentToothFindingShape a sh:NodeShape ;
+    sh:targetClass :Filling , :EndodonticTreatment , :Caries , :PeriapicalLesion ;
+    sh:severity sh:Warning ;
+    sh:sparql [
+        sh:message "aboutStructure: {?absence} says tooth {?fdi} is absent: one of the two names the wrong tooth, or a root remnant is left." ;
+        sh:prefixes <https://ditto.ing.unimore.it/toothfairy/ontology> ;
+        sh:select """
+            SELECT $this ?absence ?fdi WHERE {
+                $this :aboutStructure ?tooth .
+                ?a a :ToothAbsence ; :aboutStructure ?tooth .
+                FILTER NOT EXISTS { ?a :probable true }
+                FILTER NOT EXISTS { ?r :replacesTooth ?tooth }
+                FILTER NOT EXISTS { ?s a :SegmentedStructure ; :aboutStructure ?tooth }
+                ?tooth a :Tooth ; :hasPosition/:fdiNumber ?fdi .
+                BIND (STRAFTER(STR(?a), "#") AS ?absence)
             }""" ;
     ] .
 
