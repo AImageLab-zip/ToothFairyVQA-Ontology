@@ -305,6 +305,48 @@ def test_attributes():
             assert warnings == [] and values(N.implant1, TF.treatmentQuality) == ["adequate"] and (N.reportImplant2, None, None) not in g
 
 
+def test_jaw_findings():
+    """A root residue and a socket are one per tooth; an absence where a socket is said is that socket. An atrophy
+    or a pathological lesion is about a jawbone, one per jaw, given by its teeth when none is said; its teeth are
+    related teeth, a region's too, never probable. "cortical erosion" is a lesion's look, or a condyle's alteration."""
+    text = ("Root remnant of 46. Absence of 36. Post-extraction socket of 36, radiolucent. Post-extraction sockets in "
+            "the symphyseal region. Severe atrophy of the left mandibular molar region, vertical and transverse, class 6. "
+            "Atrophy of the premolar sectors. Marked maxillary atrophy. Diffuse atrophy. Residual cyst distal to 48, "
+            "with erosion and thinning of the cortex. Eroded left condyle.")
+    g = to_graph("X001", [("X001/reports_en/a.txt", text)], [
+        finding("RootResidue", about=[46], quotes=["Root remnant of 46"]),
+        finding("ToothAbsence", about=[36], quotes=["Absence of 36"]),  # the socket's
+        finding("PostExtractionSocket", about=[36], attributes=["radiolucent", "severe"], quotes=["Post-extraction socket of 36, radiolucent"]),
+        finding("PostExtractionSocket", about=[31, 41], quotes=["Post-extraction sockets in the symphyseal region"]),  # teeth not named: dropped
+        finding("JawAtrophy", about=[36, 37, 38], jaw="lower", attributes=["severe", "vertical", "horizontal", "class VI", "radiolucent"],
+                quotes=["Severe atrophy of the left mandibular molar region, vertical and transverse, class 6"]),
+        finding("JawAtrophy", about=[14, 15, 44, 45], quotes=["Atrophy of the premolar sectors"]),  # no jaw said: one per jaw
+        finding("JawAtrophy", jaw="upper", attributes=["severe"], quotes=["Marked maxillary atrophy"]),
+        finding("JawAtrophy", quotes=["Diffuse atrophy"]),  # no jaw, no tooth: dropped
+        finding("PathologicalLesion", about=[48], jaw="lower", attributes=["residual cyst", "granuloma", "cortical erosion", "cortical thinning"],
+                quotes=["Residual cyst distal to 48, with erosion and thinning of the cortex"]),
+        finding("MandibularCondyleFinding", side=["left"], attributes=["cortical erosion"], quotes=["Eroded left condyle"])],
+        lambda msg: None)
+    local = lambda o: str(o).split("#")[1]
+    values = lambda node, p: sorted(o.toPython() for o in g.objects(node, p))
+    of = lambda cls: list(g.subjects(RDF.type, cls))
+    [residue], [socket], [lesion], [condyle] = (of(c) for c in (TF.RootResidue, TF.PostExtractionSocket, TF.PathologicalLesion,
+                                                                  TF.MandibularCondyleFinding))
+    assert local(g.value(residue, TF.aboutStructure)) == "tooth46" and local(g.value(socket, TF.aboutStructure)) == "tooth36"
+    assert of(TF.ToothAbsence) == [] and len(values(socket, RDFS.comment)) == 2 and values(socket, TF.radiodensity) == ["radiolucent"]
+    atrophies = sorted((local(g.value(a, TF.aboutStructure)), sorted(map(local, g.objects(a, TF.relatedTooth))), values(a, TF.severity),
+                        values(a, TF.atrophyDimension), values(a, TF.cawoodHowellClass)) for a in of(TF.JawAtrophy))
+    assert atrophies == [("jawboneLower", ["tooth36", "tooth37", "tooth38"], ["severe"], ["horizontal", "vertical"], [6]),
+                         ("jawboneLower", ["tooth44", "tooth45"], [], [], []), ("jawboneUpper", [], ["severe"], [], []),
+                         ("jawboneUpper", ["tooth14", "tooth15"], [], [], [])]
+    assert not list(g.subjects(TF.probable, None))
+    assert local(g.value(lesion, TF.aboutStructure)) == "jawboneLower" and list(g.objects(lesion, TF.relatedTooth)) == [N.tooth48]
+    assert [values(lesion, p) for p in (TF.lesionKind, TF.lesionMorphology)] == [["residual cyst"], ["cortical erosion", "cortical thinning"]]
+    assert values(condyle, TF.condyleAlteration) == ["cortical erosion"] and values(condyle, TF.lesionMorphology) == []
+    assert merge.describe(g) == {}
+    assert validate(g, shacl_graph=SHAPES, ont_graph=ONTOLOGY, inference="rdfs")[0]
+
+
 def test_free():
     """--free asks only about the phrases that may name a BY_KEY finding, and keeps only those."""
     sentence = "Crown on 26, endodontic treatment of 26."
@@ -346,6 +388,7 @@ def test_retry():
 
 if __name__ == "__main__":
     test_retry()
+    test_jaw_findings()
     test_free()
     test_attributes()
     test_by_key()

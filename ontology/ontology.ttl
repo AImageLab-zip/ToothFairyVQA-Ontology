@@ -157,6 +157,18 @@
     rdfs:domain :Finding ;
     rdfs:range xsd:boolean .
 
+# From the report ontology of the CBCT-Report project (RootResidue, PostExtractionSocket, JawAtrophy,
+# PathologicalLesion).
+:RootResidue a owl:Class ;
+    rdfs:subClassOf :Finding ;
+    rdfs:label "root residue"@en ;
+    rdfs:comment "A root, or a fragment of one, left in the jaw after the crown was lost or an extraction was incomplete: \"root remnant\", \"residual root\", \"root fragment\". About exactly one :Tooth, the slot of the root. Not a :ToothAbsence: the root of the tooth is still there."@en .
+
+:PostExtractionSocket a owl:Class ;
+    rdfs:subClassOf :ToothAbsence ;
+    rdfs:label "post-extraction socket"@en ;
+    rdfs:comment "The socket of an extracted tooth, still visible on CBCT because the bone has not filled it yet: \"post-extraction socket\", \"impressions of the roots\". About exactly one :Tooth, the slot of the extracted tooth. A :ToothAbsence: the tooth is gone, so what holds for absent teeth holds for it."@en .
+
 :Restoration a owl:Class ;
     rdfs:subClassOf :Finding ;
     rdfs:label "restoration"@en ;
@@ -234,33 +246,60 @@
     rdfs:label "periapical lesion"@en ;
     rdfs:comment "Bone loss at the root tip (apex) of a tooth, usually from an infected pulp: granuloma, radicular cyst, abscess. Radiolucent on CBCT. About exactly one tooth: a lesion at the apices of several teeth is one finding per tooth."@en .
 
+# No rdfs:domain on :lesionKind, :lesionMargins, :severity and :radiodensity: each is used on several classes.
+# shapes.ttl says where, and which values each class takes.
 :lesionKind a owl:AnnotationProperty ;
     rdfs:label "lesion kind"@en ;
-    rdfs:comment "What a periapical lesion is, when the source names it: \"granuloma\", \"radicular cyst\", \"inflammatory cyst\" or \"cementoma\"."@en ;
-    rdfs:domain :PeriapicalLesion ;
+    rdfs:comment "What a lesion is, when the source names it. A periapical lesion: \"granuloma\", \"radicular cyst\", \"inflammatory cyst\" or \"cementoma\". A pathological lesion: \"residual cyst\" (left after an extraction), \"follicular cyst\" (around the crown of an unerupted tooth), \"lateral periodontal cyst\", \"inflammatory cyst\" or \"cementoma\"."@en ;
     rdfs:range xsd:string .
 
 :lesionMargins a owl:AnnotationProperty ;
     rdfs:label "lesion margins"@en ;
-    rdfs:comment "The margins of a periapical lesion: \"regular\" (well defined, corticated) or \"irregular\" (ill defined, not corticated)."@en ;
-    rdfs:domain :PeriapicalLesion ;
+    rdfs:comment "The margins of a periapical or pathological lesion: \"regular\" (well defined, corticated) or \"irregular\" (ill defined, not corticated)."@en ;
     rdfs:range xsd:string .
 
-# No rdfs:domain on :severity and :radiodensity: each is used on two classes. shapes.ttl says where.
 :severity a owl:AnnotationProperty ;
     rdfs:label "severity"@en ;
-    rdfs:comment "How severe caries or a sinus pathology is, when the source says: \"mild\" (initial, superficial, slight), \"moderate\" or \"severe\" (deep, extensive, destructive, marked)."@en ;
+    rdfs:comment "How severe caries, a sinus pathology or a jaw atrophy is, when the source says: \"mild\" (initial, superficial, slight), \"moderate\" or \"severe\" (deep, extensive, destructive, marked)."@en ;
     rdfs:range xsd:string .
 
 :radiodensity a owl:AnnotationProperty ;
     rdfs:label "radiodensity"@en ;
-    rdfs:comment "How a periapical lesion or a sinus content looks on CBCT, when the source says: \"radiolucent\" (dark: radiolucency, osteorarefaction), \"radiopaque\" (bright: osteocondensation, sclerosis, opacification) or \"mixed\"."@en ;
+    rdfs:comment "How a periapical or pathological lesion, a sinus content or a post-extraction socket looks on CBCT, when the source says: \"radiolucent\" (dark: radiolucency, osteorarefaction), \"radiopaque\" (bright: osteocondensation, sclerosis, opacification) or \"mixed\"."@en ;
     rdfs:range xsd:string .
 
 :SinusPathology a owl:Class ;
     rdfs:subClassOf :Finding ;
     rdfs:label "sinus pathology"@en ;
     rdfs:comment "A maxillary sinus that is not normal: mucosal thickening, sinusitis, a sinus not aerated, a polyp or retention cyst, foreign material. About exactly one :MaxillarySinus: \"bilateral\" is one finding per sinus."@en .
+
+:JawAtrophy a owl:Class ;
+    rdfs:subClassOf :Finding ;
+    rdfs:label "jaw atrophy"@en ;
+    rdfs:comment "Loss of alveolar bone volume in a region of a jaw, usually an edentulous ridge resorbed after tooth loss. About exactly one :Jawbone, and :relatedTooth the slots of the region when the report says where (\"left molar region\": 36, 37, 38). A region with another severity or class is another finding. Not a focal lesion or sclerosis: see :PathologicalLesion."@en .
+
+:atrophyDimension a owl:AnnotationProperty ;
+    rdfs:label "atrophy dimension"@en ;
+    rdfs:comment "Which dimension of the ridge the atrophy reduces, when the report says: \"vertical\" (its height) or \"horizontal\" (its width, \"transverse\" in the reports). Both when it says both."@en ;
+    rdfs:domain :JawAtrophy ;
+    rdfs:range xsd:string .
+
+:cawoodHowellClass a owl:AnnotationProperty ;
+    rdfs:label "Cawood-Howell class"@en ;
+    rdfs:comment "Class of the ridge in the Cawood and Howell classification, when the report gives it, 1 to 6 for I to VI: 1 dentate, 2 just after extraction, 3 rounded and wide, 4 knife-edge (high and thin), 5 flat (low and wide), 6 depressed below the basal bone."@en ;
+    rdfs:domain :JawAtrophy ;
+    rdfs:range xsd:integer .
+
+:PathologicalLesion a owl:Class ;
+    rdfs:subClassOf :Finding ;
+    rdfs:label "pathological lesion"@en ;
+    rdfs:comment "A focal lesion of the jawbone not at the apex of a tooth: a cyst or neoplasm, a radiolucent or radiopaque area, an osteosclerosis, a break, thinning or expansion of the cortex. About exactly one :Jawbone, and :relatedTooth the teeth it is located by when the report names them (\"distal to 48\", \"in the 46-47 region\"). A lesion at the apex of a tooth is a :PeriapicalLesion, one in a sinus a :SinusPathology."@en .
+
+:lesionMorphology a owl:AnnotationProperty ;
+    rdfs:label "lesion morphology"@en ;
+    rdfs:comment "How a pathological lesion looks, when the report says: \"cystic\" (a cystic appearance), \"osteosclerosis\" (focal dense bone), \"condensing osteitis\" (reactive sclerosis), \"cortical erosion\" (the cortex interrupted or breached), \"cortical thinning\", \"cortical expansion\" or \"destructive\". Several when it says several."@en ;
+    rdfs:domain :PathologicalLesion ;
+    rdfs:range xsd:string .
 
 # From the report ontology of the CBCT-Report project (MandibularCanalCourse, MandibularCondyleFinding). Its canal
 # trajectory mixes two axes, so it is split here into :canalPosition (across the bone) and :canalDepth (vertical).
@@ -269,10 +308,10 @@
     rdfs:label "mandibular canal course"@en ;
     rdfs:comment "Course and position of an inferior alveolar canal, the canal of the nerve to the lower teeth and lip, as a report describes it: where it runs across the mandibular body, how deep, how close to the roots of a tooth (:relatedTooth), anatomical variants. A regular course is a finding too. About exactly one :AlveolarCanal: \"mandibular canals\" is one finding per side."@en .
 
+# No rdfs:domain: used on canal courses, jaw atrophies and pathological lesions. shapes.ttl says where.
 :relatedTooth a owl:ObjectProperty ;
     rdfs:label "related tooth"@en ;
-    rdfs:comment "The tooth whose roots a mandibular canal is described against, e.g. 48 in \"canal in close relationship with the roots of 48\". Not an :aboutStructure: the finding is about the canal, the tooth is only its landmark."@en ;
-    rdfs:domain :MandibularCanalCourse ;
+    rdfs:comment "A tooth slot a finding is located by: the tooth whose roots a mandibular canal is described against (48 in \"canal in close relationship with the roots of 48\"), a slot of the region of a jaw atrophy, a tooth a pathological lesion lies by. Not an :aboutStructure: the finding is about the canal or the jawbone, the tooth is only its landmark, present or not."@en ;
     rdfs:range :Tooth .
 
 :regularCourse a owl:AnnotationProperty ;

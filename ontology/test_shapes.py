@@ -3,16 +3,19 @@ from pathlib import Path
 
 from pyshacl import validate
 from rdflib import Graph
+from rdflib.namespace import RDF, SH
 
 HERE = Path(__file__).parent
 SHAPES = Graph().parse(HERE / "shapes.ttl")
 ONTOLOGY = Graph().parse(HERE / "ontology.ttl")
 
 
-def conforms(ttl, allow_warnings=False, allow_infos=False):
+def conforms(ttl, allow_warnings=False, allow_infos=False, results=False):
+    """Whether ttl conforms; results: the number of validation results instead."""
     data = Graph().parse(data="@prefix : <https://ditto.ing.unimore.it/toothfairy/ontology#> .\n" + ttl, format="turtle")
-    return validate(data, shacl_graph=SHAPES, ont_graph=ONTOLOGY, inference="rdfs",
-                    allow_warnings=allow_warnings, allow_infos=allow_infos)[0]
+    ok, report, _ = validate(data, shacl_graph=SHAPES, ont_graph=ONTOLOGY, inference="rdfs",
+                             allow_warnings=allow_warnings, allow_infos=allow_infos)
+    return len(set(report.subjects(RDF.type, SH.ValidationResult))) if results else ok
 
 
 def mouth(cls, *positions):
@@ -45,6 +48,7 @@ CROWNS = ' :c35 a :Crown ; :aboutStructure :t35 ; :fromSource :m . :c37 a :Crown
 SINUS = ':pt a :Patient ; :hasStructure :s . :s a :MaxillarySinus ; :hasPosition [ ' + side('left', 'upper') + ' ] . '  # the left sinus
 CANAL = GAP + ' :pt :hasStructure :c . :c a :AlveolarCanal ; :hasPosition [ ' + side('left', 'lower') + ' ] .'  # left canal, teeth 35-37
 CONDYLE = ':pt a :Patient ; :hasStructure :k . :k a :MandibularCondyle ; :hasPosition [ ' + side('left', 'lower') + ' ] . '
+JAW = ':pt a :Patient ; :hasStructure :j . :j a :Jawbone ; :hasPosition [ ' + jaw('lower') + ' ] . :m a :SegmentationMask ; :filename "a.nii.gz" . '  # the mandible
 OTHER = lambda n, s, j: f' :pt :hasStructure :t{n} . :t{n} a :Tooth ; :hasPosition [ a :ToothPosition ; :fdiNumber {n} ; :side "{s}" ; :jaw "{j}" ] .'
 
 VALID = [
@@ -123,6 +127,21 @@ VALID = [
     TOOTH + ' :k a :Caries ; :aboutStructure :t ; :fromSource :r ; :severity "severe" .' + REPORT,
     TOOTH + ' :l a :PeriapicalLesion ; :aboutStructure :t ; :fromSource :r ; :lesionKind "granuloma" ; :radiodensity "radiolucent" ; :lesionMargins "regular" .' + REPORT,
     SINUS + ':f a :SinusPathology ; :aboutStructure :s ; :fromSource :r ; :severity "mild" ; :radiodensity "radiopaque" .' + REPORT,
+    # root residues and sockets are about one tooth slot; atrophies and lesions about a jawbone, located by teeth
+    TOOTH + ' :x a :RootResidue ; :aboutStructure :t ; :fromSource :r .' + REPORT,
+    TOOTH + ' :x a :PostExtractionSocket ; :aboutStructure :t ; :fromSource :r ; :radiodensity "radiolucent" .' + REPORT,
+    MASKED + segs(35, 37) + ' :x a :PostExtractionSocket ; :aboutStructure :t36 ; :fromSource :r .' + REPORT,  # its slot is empty: no info
+    # a root can stay under a pontic, and a probable absence is only a guess
+    GAP + ' :b a :Bridge ; :supportTooth :t35, :t37 ; :replacesTooth :t36 ; :fromSource :r . :a a :ToothAbsence ; :aboutStructure :t36 ; :fromSource :r . :x a :RootResidue ; :aboutStructure :t36 ; :fromSource :r .' + REPORT,
+    GAP + ' :a a :ToothAbsence ; :aboutStructure :t36 ; :fromSource :r ; :probable true . :x a :RootResidue ; :aboutStructure :t36 ; :fromSource :r .' + REPORT,
+    GAP + ' :a a :ToothAbsence ; :aboutStructure :t36 ; :fromSource :r . :c a :Crown ; :aboutStructure :t36 ; :fromSource :r .' + REPORT,  # a pontic's crown
+    JAW + REPORT + ' :x a :PathologicalLesion ; :aboutStructure :j ; :fromSource :r ; :lesionMorphology "osteosclerosis", "cortical expansion" ; :radiodensity "radiopaque" .',
+    # an atrophy with an empty slot in its region; a residual cyst by an empty slot
+    MASKED + segs(35, 37) + JAW + REPORT + ' :x a :JawAtrophy ; :aboutStructure :j ; :fromSource :r ; :relatedTooth :t35, :t36, :t37 .',
+    MASKED + segs(35, 37) + JAW + REPORT + ' :x a :PathologicalLesion ; :aboutStructure :j ; :fromSource :r ; :relatedTooth :t36 ; :lesionKind "residual cyst" .',
+    JAW + REPORT + ' :x a :JawAtrophy ; :aboutStructure :j ; :fromSource :r ; :severity "severe" ; :atrophyDimension "vertical", "horizontal" ; :cawoodHowellClass 5 .',
+    JAW + GAP + REPORT + ' :x a :JawAtrophy ; :aboutStructure :j ; :fromSource :r ; :relatedTooth :t35, :t36, :t37 .',
+    JAW + GAP + REPORT + ' :x a :PathologicalLesion ; :aboutStructure :j ; :fromSource :r ; :relatedTooth :t37 ; :lesionKind "residual cyst" ; :radiodensity "radiolucent" ; :lesionMargins "regular" ; :lesionMorphology "cystic", "cortical erosion" .',
 ]
 INVALID = [
     ':m a :Metadata ; :spacing "0.3, 0.3, 0.3" .',          # commas
@@ -258,9 +277,20 @@ INVALID = [
     TOOTH + ' :l a :PeriapicalLesion ; :aboutStructure :t ; :fromSource :r ; :radiodensity "dark" .' + REPORT,
     TOOTH + ' :l a :PeriapicalLesion ; :aboutStructure :t ; :fromSource :r ; :lesionKind "abscess" .' + REPORT,
     TOOTH + ' :l a :PeriapicalLesion ; :aboutStructure :t ; :fromSource :r ; :lesionMargins "smooth" .' + REPORT,
+    TOOTH + ' :l a :PeriapicalLesion ; :aboutStructure :t ; :fromSource :r ; :lesionKind "residual cyst" .' + REPORT,  # a pathological lesion's kind
+    TOOTH + ' :k a :Caries ; :aboutStructure :t ; :fromSource :r ; :lesionKind "granuloma" .' + REPORT,
+    TOOTH + ' :k a :Caries ; :aboutStructure :t ; :fromSource :r ; :relatedTooth :t .' + REPORT,
+    GAP + REPORT + ' :x a :RootResidue ; :aboutStructure :t35, :t36 ; :fromSource :r .',
+    TOOTH + REPORT + ' :x a :JawAtrophy ; :aboutStructure :t ; :fromSource :r .',  # about the jawbone
+    JAW + REPORT + ' :x a :JawAtrophy ; :aboutStructure :j ; :fromSource :r ; :atrophyDimension "transverse" .',
+    JAW + REPORT + ' :x a :JawAtrophy ; :aboutStructure :j ; :fromSource :r ; :cawoodHowellClass 7 .',
+    JAW + REPORT + ' :x a :JawAtrophy ; :aboutStructure :j ; :fromSource :r ; :cawoodHowellClass "IV" .',
+    JAW + REPORT + ' :x a :JawAtrophy ; :aboutStructure :j ; :fromSource :r ; :radiodensity "radiolucent" .',
+    JAW + REPORT + ' :x a :PathologicalLesion ; :aboutStructure :j ; :fromSource :r ; :lesionKind "granuloma" .',
+    JAW + REPORT + ' :x a :PathologicalLesion ; :aboutStructure :j ; :fromSource :r ; :lesionKind "residual cyst", "cementoma" .',
+    JAW + REPORT + ' :x a :PathologicalLesion ; :aboutStructure :j ; :fromSource :r ; :lesionMorphology "lytic" .',
 ]
 # a restoration about no tooth (the mask parser's jawbone fallback): only a warning
-JAW = ':pt a :Patient ; :hasStructure :j . :j a :Jawbone ; :hasPosition [ ' + jaw('lower') + ' ] . :m a :SegmentationMask ; :filename "a.nii.gz" . '
 WARNING = [
     JAW + ':c a :Crown ; :aboutStructure :j ; :fromSource :m .',
     JAW + ':i a :Implant ; :aboutStructure :j ; :fromSource :m .',
@@ -289,6 +319,21 @@ WARNING = [
     # a canal related to a tooth of the other side or of the upper jaw
     CANAL + OTHER(46, 'right', 'lower') + ' :f a :MandibularCanalCourse ; :aboutStructure :c ; :fromSource :r ; :relatedTooth :t46 .' + REPORT,
     CANAL + OTHER(26, 'left', 'upper') + ' :f a :MandibularCanalCourse ; :aboutStructure :c ; :fromSource :r ; :relatedTooth :t26 .' + REPORT,
+    # a socket is an absence: of a tooth the mask segments, or with a filling or crown on its tooth
+    SEG + ' :x a :PostExtractionSocket ; :aboutStructure :t ; :fromSource :r .' + REPORT,
+    GAP + ' :x a :PostExtractionSocket ; :aboutStructure :t36 ; :fromSource :r . :f a :Filling ; :aboutStructure :t36 ; :fromSource :r .' + REPORT,
+    GAP + ' :x a :PostExtractionSocket ; :aboutStructure :t36 ; :fromSource :r . :c a :Crown ; :aboutStructure :t36 ; :fromSource :r .' + REPORT,
+    # a root residue where an implant stands, or on a tooth stated absent
+    GAP + ' :i a :Implant ; :replacesTooth :t36 ; :fromSource :r . :x a :RootResidue ; :aboutStructure :t36 ; :fromSource :r .' + REPORT,
+    GAP + ' :a a :ToothAbsence ; :aboutStructure :t36 ; :fromSource :r . :x a :RootResidue ; :aboutStructure :t36 ; :fromSource :r .' + REPORT,
+    # an atrophy or lesion of the mandible located by an upper tooth
+    JAW + OTHER(26, 'left', 'upper') + REPORT + ' :x a :JawAtrophy ; :aboutStructure :j ; :fromSource :r ; :relatedTooth :t26 .',
+    JAW + OTHER(26, 'left', 'upper') + REPORT + ' :x a :PathologicalLesion ; :aboutStructure :j ; :fromSource :r ; :relatedTooth :t26 .',
+    # a lesion whose look contradicts its density
+    JAW + REPORT + ' :x a :PathologicalLesion ; :aboutStructure :j ; :fromSource :r ; :lesionMorphology "osteosclerosis" ; :radiodensity "radiolucent" .',
+    JAW + REPORT + ' :x a :PathologicalLesion ; :aboutStructure :j ; :fromSource :r ; :lesionMorphology "cystic" ; :radiodensity "radiopaque" .',
+    # a residual cyst by a tooth the mask segments
+    MASKED + segs(35, 37) + JAW + REPORT + ' :x a :PathologicalLesion ; :aboutStructure :j ; :fromSource :r ; :relatedTooth :t37 ; :lesionKind "residual cyst" .',
 ]
 # only an info: two endodontic treatments of a tooth judged differently (several canals?), and a finding about a
 # present tooth the patient's mask does not segment
@@ -297,6 +342,9 @@ INFO = [
     MASKED + segs(35, 37) + ' :p a :PostAndCore ; :aboutStructure :t36 ; :fromSource :r .' + REPORT,
     MASKED + segs(37) + CROWNS + ' :b a :Bridge ; :supportTooth :t35, :t37 ; :replacesTooth :t36 ; :fromSource :m .',
     MASKED + segs(35, 37) + ' :c a :Caries ; :aboutStructure :t36 ; :fromSource :r .' + REPORT,
+    # an atrophy whose region holds only segmented teeth; a jaw lesion by a tooth another source gives a periapical lesion
+    MASKED + segs(35, 37) + JAW + REPORT + ' :x a :JawAtrophy ; :aboutStructure :j ; :fromSource :r ; :relatedTooth :t35, :t37 .',
+    GAP + JAW + REPORT + ' :x a :PathologicalLesion ; :aboutStructure :j ; :fromSource :r ; :relatedTooth :t37 . :l a :PeriapicalLesion ; :aboutStructure :t37 ; :fromSource :r2 .' + ' :r2 a :TextReport ; :filename "b.txt" .',
 ]
 
 
@@ -309,6 +357,10 @@ def test_shapes():
         assert not conforms(ttl, allow_infos=True) and conforms(ttl, allow_warnings=True), ttl
     for ttl in INFO:
         assert not conforms(ttl) and conforms(ttl, allow_infos=True), ttl
+    # a root residue explains the segment of a tooth stated absent and its endodontic treatment: the one warning left
+    # is the residue against the absence
+    assert conforms(SEG + ' :a a :ToothAbsence ; :aboutStructure :t ; :fromSource :r . :x a :RootResidue ; :aboutStructure :t ; :fromSource :r . :e a :EndodonticTreatment ; :aboutStructure :t ; :fromSource :r .' + REPORT, results=True) == 1
+    assert conforms(GAP + ' :a a :ToothAbsence ; :aboutStructure :t36 ; :fromSource :r . :x a :RootResidue ; :aboutStructure :t36 ; :fromSource :r . :e a :EndodonticTreatment ; :aboutStructure :t36 ; :fromSource :r .' + REPORT, results=True) == 1
 
 
 if __name__ == "__main__":

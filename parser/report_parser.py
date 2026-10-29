@@ -9,14 +9,16 @@ each case is written to OUT/<case>.ttl. The LLM (an OpenAI-compatible chat endpo
 lab's LiteLLM proxy, and LLM_MODEL, default "qwen-auto") types each finding on its own, answering JSON constrained by TYPE_SCHEMA:
 a tooth absence, a prosthetic device, an implant, a healing abutment, an orthodontic appliance, a filling, an
 endodontic treatment, caries, a periapical lesion, a sinus pathology, a mandibular canal course, a mandibular condyle
-finding or none of these, with the FDI numbers or sides (of a sinus, canal or condyle) it is about and the attributes
-the report gives it (ATTRIBUTES: a severity, a lesion kind, a canal position...) (TYPE_PROMPT). A finding keeps the
+finding, a root residue, a post-extraction socket, a jaw atrophy, a pathological lesion or none of these, with the FDI
+numbers, sides (of a sinus, canal or condyle) or jaw (of an atrophy or lesion) it is about and the attributes the
+report gives it (ATTRIBUTES: a severity, a lesion kind, a canal position...) (TYPE_PROMPT). A finding keeps the
 report sentence it was split from as its quote.
 Each report is a :TextReport, and a finding comes from the reports its sentence is found in. A finding whose
 sentence is found in no report is dropped with a warning on stderr: the LLM may have made it up. Findings saying
-the same thing are one, whichever reports say it, and the teeth a device replaces are absent. A vaguer judgement of an
-endodontic treatment (none, or "inadequate") joins the one finer judgement of it on the same tooth ("underfilled");
-judged differently ("adequate" and "underfilled"), they stay apart. Teeth the quotes do not name (stated) make a
+the same thing are one, whichever reports say it, the teeth a device replaces are absent, and an absence where a
+post-extraction socket is said is that socket. A vaguer judgement of an endodontic treatment (none, or "inadequate")
+joins the one finer judgement of it on the same tooth ("underfilled"); judged differently ("adequate" and
+"underfilled"), they stay apart. Teeth the quotes do not name (stated) make a
 finding :probable; no mask confirms a BY_KEY finding, so a probable one is dropped instead.
 --free types only the findings no mask segments (BY_KEY), and only the phrases that may name one (FREE_WORDS), into
 graphs of their own: to add them to an earlier parse without retyping it, as one more input of parser/merge.py.
@@ -48,18 +50,22 @@ TYPES = {"ToothAbsence": TF.ToothAbsence, "Crown": TF.Crown, "Bridge": TF.Bridge
          "Implant": TF.Implant, "HealingAbutment": TF.HealingAbutment, "Filling": TF.Filling,
          "EndodonticTreatment": TF.EndodonticTreatment, "Caries": TF.Caries, "PeriapicalLesion": TF.PeriapicalLesion,
          "SinusPathology": TF.SinusPathology, "MandibularCanalCourse": TF.MandibularCanalCourse,
-         "MandibularCondyleFinding": TF.MandibularCondyleFinding}
-ONE_TOOTH = {"ToothAbsence", "Filling", "EndodonticTreatment", "Caries", "PeriapicalLesion"}  # one finding per tooth
+         "MandibularCondyleFinding": TF.MandibularCondyleFinding, "RootResidue": TF.RootResidue,
+         "PostExtractionSocket": TF.PostExtractionSocket, "JawAtrophy": TF.JawAtrophy,
+         "PathologicalLesion": TF.PathologicalLesion}
+ONE_TOOTH = {"ToothAbsence", "Filling", "EndodonticTreatment", "Caries", "PeriapicalLesion", "RootResidue",
+             "PostExtractionSocket"}  # one finding per tooth
 # No mask finding to merge these with: to_graph merges them on their tooth or side and attributes alone, and
 # parser/merge.py leaves them be.
 BY_KEY = {"Filling", "EndodonticTreatment", "Caries", "PeriapicalLesion", "SinusPathology", "MandibularCanalCourse",
-          "MandibularCondyleFinding"}
+          "MandibularCondyleFinding", "RootResidue", "PostExtractionSocket", "JawAtrophy", "PathologicalLesion"}
 # ponytail: keywords of the BY_KEY types, a third of the phrases; none of the 249 such findings in 20 cases was missed
 # (before the canal and condyle words were added)
 FREE_WORDS = re.compile(r"fill|restor|composite|amalgam|inlay|onlay|endodont|root canal|canal treat|endocanal|intracanal|"
                         r"obturat|cari|decay|apic|apex|periradic|granulom|cyst|abscess|radiolucen|rarefaction|osteoly|"
                         r"lesion|sinus|conservative|reconstruct|devital|pulp|antr|mucos|opacif|canal|nerve|neurovascular|"
-                        r"foram|condyl|glenoid|temporomandib", re.I)
+                        r"foram|condyl|glenoid|temporomandib|residu|remnant|retained|fragment|socket|alveol|impression|"
+                        r"troph|resor|ridge|crest|cawood|scler|condens|osteit|cortic|radiopac|thinn|expan|destruct", re.I)
 # one finding per side: {type: {side: its structure in mask_parser.STRUCTURES}}
 SIDES = {"SinusPathology": {"left": 5, "right": 6}, "MandibularCanalCourse": {"left": 3, "right": 4},
          "MandibularCondyleFinding": {"left": "condyleLeft", "right": "condyleRight"}}
@@ -68,28 +74,37 @@ QUALITIES = {"EndodonticTreatment": QUALITY, "Implant": QUALITY[:3]}  # the ones
 FINER = {"inadequate": {"underfilled", "overfilled"}, "": set(QUALITY[1:])}  # judgements that say more
 ROLES = {"about": TF.aboutStructure, "supports": TF.supportTooth, "replaces": TF.replacesTooth}
 CANAL, CONDYLE = {"MandibularCanalCourse"}, {"MandibularCondyleFinding"}
-# the words the LLM may give a finding as attributes: {word: (property, value, types it applies to)}
-ATTRIBUTES = {
-    **{w: (TF.severity, w, {"Caries", "SinusPathology"}) for w in ("mild", "moderate", "severe")},
-    **{w: (TF.radiodensity, w.split()[0], {"PeriapicalLesion", "SinusPathology"}) for w in ("radiolucent", "radiopaque", "mixed density")},
-    **{w: (TF.lesionKind, w, {"PeriapicalLesion"}) for w in ("granuloma", "radicular cyst", "inflammatory cyst", "cementoma")},
-    **{w: (TF.lesionMargins, w.split()[0], {"PeriapicalLesion"}) for w in ("regular margins", "irregular margins")},
-    "peri-implant resorption": (TF.periImplantResorption, True, {"Implant"}),
-    "regular course": (TF.regularCourse, True, CANAL), "irregular course": (TF.regularCourse, False, CANAL),
-    **{w: (TF.canalPosition, w, CANAL) for w in ("lingual", "centrolingual", "central", "centrobuccal", "buccal")},
-    **{w: (TF.canalDepth, w, CANAL) for w in ("superficial", "apical")},
-    **{w: (TF.canalToothContact, w, CANAL) for w in ("contact", "close", "between roots", "no contact")},
-    **{w: (TF.canalVariant, w, CANAL) for w in ("bifid", "anterior loop")},
-    **{w: (TF.condyleAlteration, w, CONDYLE) for w in ("flattening", "cortical erosion", "osteophyte", "asymmetry", "remodeling", "displacement")},
-}
-MULTI = {TF.canalVariant, TF.condyleAlteration}  # the properties that take several values
+JAWS = {"JawAtrophy", "PathologicalLesion"}  # about a jawbone, located by teeth: one finding per jaw
+LESIONS = {"PeriapicalLesion", "PathologicalLesion"}
+# the words the LLM may give a finding as attributes: (word, property, value, types it applies to)
+ATTRIBUTES = [
+    *[(w, TF.severity, w, {"Caries", "SinusPathology", "JawAtrophy"}) for w in ("mild", "moderate", "severe")],
+    *[(w, TF.radiodensity, w.split()[0], LESIONS | {"SinusPathology", "PostExtractionSocket"}) for w in ("radiolucent", "radiopaque", "mixed density")],
+    *[(w, TF.lesionKind, w, {"PeriapicalLesion"}) for w in ("granuloma", "radicular cyst")],
+    *[(w, TF.lesionKind, w, LESIONS) for w in ("inflammatory cyst", "cementoma")],
+    *[(w, TF.lesionKind, w, {"PathologicalLesion"}) for w in ("residual cyst", "follicular cyst", "lateral periodontal cyst")],
+    *[(w, TF.lesionMargins, w.split()[0], LESIONS) for w in ("regular margins", "irregular margins")],
+    *[(w, TF.lesionMorphology, w, {"PathologicalLesion"}) for w in ("cystic", "osteosclerosis", "condensing osteitis",
+                                                                     "cortical erosion", "cortical thinning", "cortical expansion", "destructive")],
+    *[(w, TF.atrophyDimension, w, {"JawAtrophy"}) for w in ("vertical", "horizontal")],
+    *[(f"class {r}", TF.cawoodHowellClass, n, {"JawAtrophy"}) for n, r in enumerate(("I", "II", "III", "IV", "V", "VI"), 1)],
+    ("peri-implant resorption", TF.periImplantResorption, True, {"Implant"}),
+    ("regular course", TF.regularCourse, True, CANAL), ("irregular course", TF.regularCourse, False, CANAL),
+    *[(w, TF.canalPosition, w, CANAL) for w in ("lingual", "centrolingual", "central", "centrobuccal", "buccal")],
+    *[(w, TF.canalDepth, w, CANAL) for w in ("superficial", "apical")],
+    *[(w, TF.canalToothContact, w, CANAL) for w in ("contact", "close", "between roots", "no contact")],
+    *[(w, TF.canalVariant, w, CANAL) for w in ("bifid", "anterior loop")],
+    *[(w, TF.condyleAlteration, w, CONDYLE) for w in ("flattening", "cortical erosion", "osteophyte", "asymmetry", "remodeling", "displacement")],
+]
+ATTR = {(w, t): (p, v) for w, p, v, types in ATTRIBUTES for t in types}  # {(word, finding type): (property, value)}
+MULTI = {TF.canalVariant, TF.condyleAlteration, TF.lesionMorphology, TF.atrophyDimension}  # the properties that take several values
 
 FDI = {"type": "array", "items": {"type": "integer", "enum": TEETH}}
 TYPE_SCHEMA = {"type": "object", "required": ["findings"], "properties": {"findings": {"type": "array", "items": {
     "type": "object", "required": ["type", "about", "supports", "replaces", "jaw", "side", "quality", "attributes"],
     "properties": {"type": {"enum": list(TYPES)}, "about": FDI, "supports": FDI, "replaces": FDI,
                    "jaw": {"enum": ["", "upper", "lower"]}, "side": {"type": "array", "items": {"enum": ["left", "right"]}},
-                   "quality": {"enum": QUALITY}, "attributes": {"type": "array", "items": {"enum": list(ATTRIBUTES)}}}}}}}
+                   "quality": {"enum": QUALITY}, "attributes": {"type": "array", "items": {"enum": list(dict.fromkeys(w for w, *_ in ATTRIBUTES))}}}}}}}
 
 TYPE_PROMPT = """A dental CBCT radiology report states this finding:
 "{phrase}"
@@ -98,8 +113,8 @@ in the sentence: "{sentence}"
 Say, as JSON, which of the following the finding is, if any. The finding is what counts; the sentence only helps \
 read it: list nothing the finding does not state.
 - ToothAbsence: a permanent tooth that is missing (absent, extracted, edentulous gap or ridge). "about": the missing \
-tooth. Not for root remnants, and not for parts of the mouth left out of the scan ("scans of the maxilla are \
-absent"). When the finding says teeth are missing without naming them ("near-total edentulism of the 3rd quadrant", \
+tooth. Not for root remnants or post-extraction sockets (see below), and not for parts of the mouth left out of \
+the scan ("scans of the maxilla are absent"). When the finding says teeth are missing without naming them ("near-total edentulism of the 3rd quadrant", \
 "edentulous left molar region"), list every tooth of that quadrant or region that could be missing, leaving out the \
 teeth the sentence says are present ("edentulism except 48"): such teeth are checked against the scan afterwards.
 - Crown: a prosthetic crown, one item per crowned tooth, splinted crowns too. "about": the tooth it covers; for a \
@@ -126,7 +141,8 @@ Not a crown or a post.
 filling). "about": the tooth. "quality": "adequate" when the report calls it adequate or reaching the apex, \
 "underfilled" when the filling stops short of the apex, fills only part of a canal or is incomplete, "overfilled" \
 when it goes beyond the apex or material is pushed out of the canal, "inadequate" when it is inadequate or \
-incongruous without saying how, "" when the report does not judge it.
+incongruous without saying how, "" when the report does not judge it. Not endodontic material left in the bone or \
+soft tissues after an extraction.
 - Caries: a carious lesion, decay. "about": the tooth. Attribute "mild" (initial, superficial), "moderate" or \
 "severe" (deep, extensive, destructive, reaching the pulp) when the report grades it.
 - PeriapicalLesion: a lesion at the root tip of a tooth (periapical or periradicular radiolucency or \
@@ -134,8 +150,7 @@ osteorarefaction, apical granuloma, radicular cyst, abscess, apical periodontiti
 teeth at whose apices it is. Attributes, when the report says: its kind, "granuloma", "radicular cyst", \
 "inflammatory cyst" or "cementoma"; its density, "radiolucent" (radiolucency, osteorarefaction, hypodense), \
 "radiopaque" (osteocondensation, hyperdense) or "mixed density"; its margins, "regular margins" (well defined, \
-corticated) or "irregular margins" (ill defined). Not a lesion of the jaw tied to no tooth, nor one around the crown \
-of an unerupted tooth.
+corticated) or "irregular margins" (ill defined). Not a lesion away from the root tips (PathologicalLesion).
 - SinusPathology: a maxillary sinus that is not normal (mucosal thickening or hypertrophy, sinusitis, not aerated, \
 a polyp or retention cyst, foreign material). "side": "left", "right", or both for "bilateral" or "the sinuses". \
 Attributes, when the report says: "mild" (slight, minimal), "moderate" or "severe" (marked, extensive); "radiopaque" \
@@ -151,24 +166,52 @@ contact, intimate or direct contact), "close" (close relationship, in proximity,
 - MandibularCondyleFinding: a mandibular condyle that is not normal. "side": its side, both for "the condyles". \
 Attributes: "flattening", "cortical erosion", "osteophyte", "asymmetry", "remodeling", "displacement" (out of the \
 glenoid fossa). Not for condyles regular in shape or correctly positioned, nor for ones outside the scan.
+- RootResidue: a root, or a fragment of one, left in the jaw (root remnant, residual or retained root, root \
+fragment). "about": the tooth slot of the root. Not residual endodontic or filling material.
+- PostExtractionSocket: the socket of an extracted tooth, still visible (post-extraction socket or alveolus, \
+impressions of the roots). "about": the extracted tooth. Attribute its density when the report says: \
+"radiolucent" (osteorarefaction), "radiopaque" or "mixed density".
+- JawAtrophy: loss of alveolar bone volume in a region of a jaw (atrophy of the alveolar process or ridge, a \
+resorbed edentulous ridge, reduced height or width of the crest), one item per jaw. "jaw": its jaw ("mandibular \
+atrophy": "lower"); "about": the teeth of the region when the finding names one ("left mandibular molar region" is \
+36, 37, 38; "in the 45-47 region"), empty when it names none. Attributes, when the report says: "mild", "moderate" \
+or "severe" (marked, advanced); "vertical" (its height) and "horizontal" (its width, thickness, transverse \
+dimension); its Cawood and Howell class, "class I" to "class VI" ("class 6" is "class VI"). Not bone loss around \
+standing teeth or implants (periodontal, pericoronal, peri-implant resorption).
+- PathologicalLesion: a focal lesion of the jawbone away from the root tips of teeth (a cyst, a radiolucent, \
+osteolytic or radiopaque area, osteosclerosis, osteocondensation, a breach, thinning or expansion of the cortex), one \
+item per jaw. "jaw": its jaw; "about": the teeth it is located by or involves ("distal to 48", "in the 46-47 \
+region", "around the crown of 38"), empty when it names none. Attributes, when the report says: its kind, "residual \
+cyst" (in an edentulous area, left after an extraction), "follicular cyst" (around the crown of an unerupted tooth), \
+"lateral periodontal cyst", "inflammatory cyst" or "cementoma"; its density, "radiolucent", "radiopaque" or "mixed \
+density"; its margins, "regular margins" or "irregular margins"; its look, any of "cystic" (cyst-like), \
+"osteosclerosis" (osteocondensation, a dense bone island), "condensing osteitis", "cortical erosion" (the cortex \
+interrupted, breached or eroded), "cortical thinning", "cortical expansion", "destructive" (osteolytic, destroying the \
+bone), next to a socket or a tooth too. Not in a sinus (SinusPathology) or a condyle (MandibularCondyleFinding), \
+nor an area the report reads as a post-extraction socket.
 
 Rules:
 - Teeth are FDI numbers 11-48 ("4.6" is 46). Expand ranges and groups into every tooth they cover, along the arch \
 and across the midline ("from 45 to 47" is 45, 46, 47; "from 12 to 22" is 12, 11, 21, 22; "third molars" are 18, \
 28, 38, 48). Except for missing teeth (see ToothAbsence), skip a finding you cannot tie to teeth (or, for a denture, \
-to a jaw; for a sinus or condyle, to a side; for a canal, to a side or teeth).
+to a jaw; for a sinus or condyle, to a side; for a canal, to a side or teeth; for a jaw atrophy or lesion, to a jaw \
+or teeth).
 - Hedged findings ("likely", "probable") are findings: list them. A statement that there is nothing to report ("no \
-periapical lesions", "no caries", "sinuses clear", "condyles regular") is not, but a canal's regular course is.
+periapical lesions", "no osteolytic lesions", "no caries", "sinuses clear", "condyles regular") is not, but a \
+canal's regular course is.
 - Leave "about", "supports", "replaces" and "side" empty when they do not apply, "jaw" empty unless the finding is \
-about a whole jaw and no teeth, "quality" empty except for an EndodonticTreatment or an Implant, and "attributes" \
-empty except as listed for the type, with only what the finding states.
-- Incisive and lingual canals, impacted teeth, root remnants, jaw lesions, bone atrophy and anything else are none \
-of these: {{"findings": []}}.
+about a whole jaw and no teeth or is a JawAtrophy or PathologicalLesion, "quality" empty except for an \
+EndodonticTreatment or an Implant, and "attributes" empty except as listed for the type, with only what the finding \
+states.
+- Incisive and lingual canals, impacted teeth, bone loss around standing teeth (periodontal disease) and anything \
+else are none of these: {{"findings": []}}.
 
 Answer one item per object, e.g. for "Bridge from 34 to 37 on abutments 34 and 37, with pontics 35 and 36.":
 {{"findings": [{{"type": "Bridge", "about": [], "supports": [34, 37], "replaces": [35, 36], "jaw": "", "side": [], "quality": "", "attributes": []}}]}}
 for "Bridge from 47 to 45." in the sentence "Bridge 47-45.":
 {{"findings": [{{"type": "Bridge", "about": [45, 46, 47], "supports": [], "replaces": [], "jaw": "", "side": [], "quality": "", "attributes": []}}]}}
+for "Mild atrophy of the left mandibular molar region.":
+{{"findings": [{{"type": "JawAtrophy", "about": [36, 37, 38], "supports": [], "replaces": [], "jaw": "lower", "side": [], "quality": "", "attributes": ["mild"]}}]}}
 and for "Predominantly lingual course of the left mandibular canal, in close relationship with tooth 38.":
 {{"findings": [{{"type": "MandibularCanalCourse", "about": [38], "supports": [], "replaces": [], "jaw": "", "side": ["left"], "quality": "", "attributes": ["lingual", "close"]}}]}}"""
 
@@ -245,6 +288,10 @@ def stated(quotes):
     return out
 
 
+def jaw_of(fdi):
+    return "upper" if fdi < 30 else "lower"
+
+
 def to_graph(case, reports, findings, warn=lambda msg: print(msg, file=sys.stderr)):
     """Mouth graph of a case from its reports [(file name, text)] and the findings the LLM listed for them."""
     N = Namespace(f"{DATA}{case}#")
@@ -265,9 +312,9 @@ def to_graph(case, reports, findings, warn=lambda msg: print(msg, file=sys.stder
     split = []  # one finding per tooth or side where the type says so, whichever list the LLM put it in; a tooth a device replaces is absent
     for f in findings:
         t = f["type"]
-        attrs = [a for a in dict.fromkeys(f["attributes"]) if a in ATTRIBUTES and t in ATTRIBUTES[a][2]]
+        attrs = [a for a in dict.fromkeys(f["attributes"]) if (a, t) in ATTR]
         attrs = [a for i, a in enumerate(attrs)  # one value per property, the first, but for the MULTI ones
-                 if ATTRIBUTES[a][0] in MULTI or all(ATTRIBUTES[b][0] != ATTRIBUTES[a][0] for b in attrs[:i])]
+                 if ATTR[a, t][0] in MULTI or all(ATTR[b, t][0] != ATTR[a, t][0] for b in attrs[:i])]
         f = {**f, "side": f["side"] if t in SIDES else [], "attributes": attrs,
              "quality": f["quality"] if f["quality"] in QUALITIES.get(t, ()) else ""}
         teeth = list(dict.fromkeys(f["about"] + f["supports"] + f["replaces"]))
@@ -279,8 +326,13 @@ def to_graph(case, reports, findings, warn=lambda msg: print(msg, file=sys.stder
             for s in sides:
                 about = [x for x in f["about"] if side_of(x) == s] if len(sides) > 1 else f["about"]
                 split.append({**f, "side": [s], "about": about,  # a contact is with the roots of teeth: none named, none
-                              "attributes": [a for a in f["attributes"] if about or ATTRIBUTES[a][0] != TF.canalToothContact]})
+                              "attributes": [a for a in f["attributes"] if about or ATTR[a, t][0] != TF.canalToothContact]})
             split += [] if sides else [f]
+        elif t in JAWS:  # its teeth are landmarks too: they go with their jaw, and give it when none is said
+            f = {**f, "about": teeth, "supports": [], "replaces": []}
+            jaws = [f["jaw"]] if f["jaw"] else list(dict.fromkeys(jaw_of(x) for x in teeth))
+            split += [{**f, "jaw": j, "about": [x for x in teeth if jaw_of(x) == j] if len(jaws) > 1 else teeth}
+                      for j in jaws] or [f]
         else:
             split += [f] + [{**f, "type": "ToothAbsence", "about": [x], "supports": [], "replaces": [], "jaw": "",
                              "quality": "", "attributes": []} for x in dict.fromkeys(f["replaces"])]
@@ -293,12 +345,15 @@ def to_graph(case, reports, findings, warn=lambda msg: print(msg, file=sys.stder
     for key in sorted((k for k in same if k[-1] in FINER), key=lambda k: not k[-1]):  # "inadequate" first, then unjudged
         if len(finer := [k for k in same if k[:-1] == key[:-1] and k[-1] in FINER[key[-1]]]) == 1:
             same[finer[0]] = join(same[finer[0]], same.pop(key))
+    for key in [k for k in same if k[0] == "ToothAbsence"]:  # an absence where a socket is said is that socket
+        if len(sockets := [k for k in same if k[0] == "PostExtractionSocket" and k[3] == key[3]]) == 1:
+            same[sockets[0]] = join(same[sockets[0]], same.pop(key))
     # the same finding told with other attributes is one with all of them, unless two give one property two values
-    clash = lambda attrs: max(Counter(ATTRIBUTES[a][0] for a in set(attrs) if ATTRIBUTES[a][0] not in MULTI).values(), default=0) > 1
+    clash = lambda t, attrs: max(Counter(ATTR[a, t][0] for a in set(attrs) if ATTR[a, t][0] not in MULTI).values(), default=0) > 1
     for key in list(same):
         f = same[key]
         if k := next((k for k in same if k != key and k[:6] + k[7:] == key[:6] + key[7:]  # all but the attributes
-                      and not clash(same[k]["attributes"] + f["attributes"])), None):
+                      and not clash(key[0], same[k]["attributes"] + f["attributes"])), None):
             same[k] = {**join(same[k], same.pop(key)), "attributes": sorted(set(same[k]["attributes"]) | set(f["attributes"]))}
     count, implant_at, crowns = Counter(), {}, []
     for f in same.values():
@@ -308,7 +363,8 @@ def to_graph(case, reports, findings, warn=lambda msg: print(msg, file=sys.stder
         if f["type"] not in TYPES or not quotes or not (f["side"] if f["type"] in SIDES else any(teeth.values()) or jaw):
             warn(f"{case}: {f['type']} {teeth} dropped: {'no quote found in the reports' if not quotes else 'no tooth, jaw or side'}: {f['quotes']}")
             continue
-        vague = {t for ts in teeth.values() for t in ts} - stated(quotes)  # teeth read into a vague statement
+        # teeth read into a vague statement; not a region's, which only locate an atrophy or lesion
+        vague = set() if f["type"] in JAWS else {t for ts in teeth.values() for t in ts} - stated(quotes)
         if vague and f["type"] in BY_KEY:  # no mask confirms these: a guessed tooth is noise
             warn(f"{case}: {f['type']} {teeth} dropped: teeth {sorted(vague)} not named: {quotes}")
             continue
@@ -322,17 +378,18 @@ def to_graph(case, reports, findings, warn=lambda msg: print(msg, file=sys.stder
             g.add((node, RDFS.comment, Literal(q)))
         if vague:
             g.add((node, TF.probable, Literal(True)))
-        for k, p in ({**ROLES, "about": TF.relatedTooth} if f["type"] in CANAL else ROLES).items():
+        for k, p in ({**ROLES, "about": TF.relatedTooth} if f["type"] in CANAL | JAWS else ROLES).items():
             for t in teeth[k]:
                 g.add((node, p, N[f"tooth{t}"]))
         for s in f["side"]:
             g.add((node, TF.aboutStructure, add_structure(g, N, SIDES[f["type"]][s])))
-        if not any(teeth.values()) and not f["side"]:
+        if f["type"] in JAWS or not any(teeth.values()) and not f["side"]:
             g.add((node, TF.aboutStructure, jaw))
         if f["quality"]:
             g.add((node, TF.treatmentQuality, Literal(f["quality"])))
         for a in f["attributes"]:
-            g.add((node, ATTRIBUTES[a][0], Literal(ATTRIBUTES[a][1])))
+            p, v = ATTR[a, f["type"]]
+            g.add((node, p, Literal(v)))
         if f["type"] == "Implant":
             implant_at.update(dict.fromkeys(teeth["replaces"], node))
         if f["type"] == "Crown":
@@ -365,7 +422,8 @@ def main(argv=None):
     ap.add_argument("out", type=Path, help="output folder for <case>.ttl")
     ap.add_argument("--limit", type=int, help="parse only the first N cases, for testing")
     ap.add_argument("--free", action="store_true", help="only the findings no mask segments (fillings, endodontic "
-                    "treatments, caries, periapical lesions, sinus pathologies, mandibular canals and condyles), from the phrases "
+                    "treatments, caries, periapical lesions, sinus pathologies, mandibular canals and condyles, root residues, "
+                    "post-extraction sockets, jaw atrophies and pathological lesions), from the phrases "
                     "that may name one")
     a = ap.parse_args(argv)
     if a.limit is not None and a.limit < 1:

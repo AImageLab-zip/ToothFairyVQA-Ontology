@@ -219,13 +219,13 @@
     ] .
 
 :OneToothShape a sh:NodeShape ;
-    sh:targetClass :ToothAbsence , :Filling , :EndodonticTreatment , :Caries , :PeriapicalLesion ;
+    sh:targetClass :ToothAbsence , :Filling , :EndodonticTreatment , :Caries , :PeriapicalLesion , :RootResidue ;
     sh:property [
         sh:path :aboutStructure ;
         sh:minCount 1 ;
         sh:maxCount 1 ;
         sh:class :Tooth ;
-        sh:message "aboutStructure: a tooth absence, filling, endodontic treatment, caries or periapical lesion is about exactly one tooth." ;
+        sh:message "aboutStructure: a tooth absence (a post-extraction socket too), filling, endodontic treatment, caries, periapical lesion or root residue is about exactly one tooth." ;
     ] .
 
 :EndodonticTreatmentShape a sh:NodeShape ;
@@ -251,7 +251,8 @@
         sh:message "periImplantResorption: at most one boolean." ;
     ] .
 
-# :treatmentQuality, :severity and :radiodensity have no rdfs:domain (each is used on two classes): say where they go.
+# :treatmentQuality, :severity, :radiodensity, :lesionKind, :lesionMargins and :relatedTooth have no rdfs:domain
+# (each is used on several classes): say where they go.
 :TreatmentQualityShape a sh:NodeShape ;
     sh:targetSubjectsOf :treatmentQuality ;
     sh:or ( [ sh:class :EndodonticTreatment ] [ sh:class :Implant ] ) ;
@@ -259,8 +260,8 @@
 
 :SeverityShape a sh:NodeShape ;
     sh:targetSubjectsOf :severity ;
-    sh:or ( [ sh:class :Caries ] [ sh:class :SinusPathology ] ) ;
-    sh:message "severity: only caries or a sinus pathology has a severity." ;
+    sh:or ( [ sh:class :Caries ] [ sh:class :SinusPathology ] [ sh:class :JawAtrophy ] ) ;
+    sh:message "severity: only caries, a sinus pathology or a jaw atrophy has a severity." ;
     sh:property [
         sh:path :severity ;
         sh:maxCount 1 ;
@@ -270,8 +271,8 @@
 
 :RadiodensityShape a sh:NodeShape ;
     sh:targetSubjectsOf :radiodensity ;
-    sh:or ( [ sh:class :PeriapicalLesion ] [ sh:class :SinusPathology ] ) ;
-    sh:message "radiodensity: only a periapical lesion or a sinus pathology has a radiodensity." ;
+    sh:or ( [ sh:class :PeriapicalLesion ] [ sh:class :SinusPathology ] [ sh:class :PathologicalLesion ] [ sh:class :PostExtractionSocket ] ) ;
+    sh:message "radiodensity: only a periapical or pathological lesion, a sinus pathology or a post-extraction socket has a radiodensity." ;
     sh:property [
         sh:path :radiodensity ;
         sh:maxCount 1 ;
@@ -279,18 +280,77 @@
         sh:message "radiodensity: at most one of \"radiolucent\", \"radiopaque\" or \"mixed\"." ;
     ] .
 
-:PeriapicalLesionShape a sh:NodeShape ;
-    sh:targetClass :PeriapicalLesion ;
+# Which kinds each lesion class takes: :PeriapicalLesionShape and :PathologicalLesionShape.
+:LesionShape a sh:NodeShape ;
+    sh:targetSubjectsOf :lesionKind , :lesionMargins ;
+    sh:or ( [ sh:class :PeriapicalLesion ] [ sh:class :PathologicalLesion ] ) ;
+    sh:message "lesionKind, lesionMargins: only a periapical or pathological lesion has a lesion kind or margins." ;
     sh:property [
         sh:path :lesionKind ;
         sh:maxCount 1 ;
-        sh:in ( "granuloma" "radicular cyst" "inflammatory cyst" "cementoma" ) ;
-        sh:message "lesionKind: at most one of \"granuloma\", \"radicular cyst\", \"inflammatory cyst\" or \"cementoma\"." ;
+        sh:message "lesionKind: at most one." ;
     ] , [
         sh:path :lesionMargins ;
         sh:maxCount 1 ;
         sh:in ( "regular" "irregular" ) ;
         sh:message "lesionMargins: at most one of \"regular\" or \"irregular\"." ;
+    ] .
+
+:RelatedToothShape a sh:NodeShape ;
+    sh:targetSubjectsOf :relatedTooth ;
+    sh:or ( [ sh:class :MandibularCanalCourse ] [ sh:class :JawAtrophy ] [ sh:class :PathologicalLesion ] ) ;
+    sh:message "relatedTooth: only a mandibular canal course, a jaw atrophy or a pathological lesion has related teeth." ;
+    sh:property [
+        sh:path :relatedTooth ;
+        sh:class :Tooth ;
+        sh:message "relatedTooth: a tooth." ;
+    ] .
+
+:PeriapicalLesionShape a sh:NodeShape ;
+    sh:targetClass :PeriapicalLesion ;
+    sh:property [
+        sh:path :lesionKind ;
+        sh:in ( "granuloma" "radicular cyst" "inflammatory cyst" "cementoma" ) ;
+        sh:message "lesionKind: a periapical lesion is a \"granuloma\", \"radicular cyst\", \"inflammatory cyst\" or \"cementoma\"." ;
+    ] .
+
+:PathologicalLesionShape a sh:NodeShape ;
+    sh:targetClass :PathologicalLesion ;
+    sh:property [
+        sh:path :aboutStructure ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:class :Jawbone ;
+        sh:message "aboutStructure: a pathological lesion is about exactly one jawbone." ;
+    ] , [
+        sh:path :lesionKind ;
+        sh:in ( "residual cyst" "follicular cyst" "lateral periodontal cyst" "inflammatory cyst" "cementoma" ) ;
+        sh:message "lesionKind: a pathological lesion is a \"residual cyst\", \"follicular cyst\", \"lateral periodontal cyst\", \"inflammatory cyst\" or \"cementoma\"." ;
+    ] , [
+        sh:path :lesionMorphology ;
+        sh:in ( "cystic" "osteosclerosis" "condensing osteitis" "cortical erosion" "cortical thinning" "cortical expansion" "destructive" ) ;
+        sh:message "lesionMorphology: \"cystic\", \"osteosclerosis\", \"condensing osteitis\", \"cortical erosion\", \"cortical thinning\", \"cortical expansion\" or \"destructive\"." ;
+    ] .
+
+:JawAtrophyShape a sh:NodeShape ;
+    sh:targetClass :JawAtrophy ;
+    sh:property [
+        sh:path :aboutStructure ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:class :Jawbone ;
+        sh:message "aboutStructure: a jaw atrophy is about exactly one jawbone." ;
+    ] , [
+        sh:path :atrophyDimension ;
+        sh:in ( "vertical" "horizontal" ) ;
+        sh:message "atrophyDimension: \"vertical\" or \"horizontal\"." ;
+    ] , [
+        sh:path :cawoodHowellClass ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:integer ;
+        sh:minInclusive 1 ;
+        sh:maxInclusive 6 ;
+        sh:message "cawoodHowellClass: at most one integer from 1 to 6 (class I to VI)." ;
     ] .
 
 :SinusPathologyShape a sh:NodeShape ;
@@ -312,10 +372,6 @@
         sh:maxCount 1 ;
         sh:class :AlveolarCanal ;
         sh:message "aboutStructure: a mandibular canal course is about exactly one inferior alveolar canal." ;
-    ] , [
-        sh:path :relatedTooth ;
-        sh:class :Tooth ;
-        sh:message "relatedTooth: a tooth." ;
     ] , [
         sh:path :regularCourse ;
         sh:maxCount 1 ;
@@ -358,6 +414,22 @@
             }""" ;
     ] .
 
+# A jaw atrophy or a pathological lesion is in one jaw: the teeth it is located by are teeth of that jaw. A warning:
+# the report can name the wrong jaw or tooth ("atrophy of the mandible in the region of 26").
+:RelatedToothJawShape a sh:NodeShape ;
+    sh:targetClass :JawAtrophy , :PathologicalLesion ;
+    sh:severity sh:Warning ;
+    sh:sparql [
+        sh:message "relatedTooth: tooth {?fdi} is not in the {?jaw} jaw this finding is about: the report names the wrong jaw or tooth." ;
+        sh:prefixes <https://ditto.ing.unimore.it/toothfairy/ontology> ;
+        sh:select """
+            SELECT $this ?fdi ?jaw WHERE {
+                $this :aboutStructure/:hasPosition/:jaw ?jaw ; :relatedTooth/:hasPosition ?p .
+                ?p :fdiNumber ?fdi ; :jaw ?toothJaw .
+                FILTER (?toothJaw != ?jaw)
+            }""" ;
+    ] .
+
 # A contact is with the roots of a tooth: say which.
 :CanalToothContactShape a sh:NodeShape ;
     sh:targetSubjectsOf :canalToothContact ;
@@ -381,7 +453,9 @@
         sh:message "condyleAlteration: \"flattening\", \"cortical erosion\", \"osteophyte\", \"asymmetry\", \"remodeling\" or \"displacement\"." ;
     ] .
 
-# A tooth the mask segments is there: a finding saying it is absent contradicts the mask.
+# A tooth the mask segments is there: a finding saying it is absent (or extracted: a post-extraction socket)
+# contradicts the mask. Unless a root residue is reported on it: the segment is the root, and
+# :RootResidueAbsenceShape flags the absence.
 :AbsentToothSegmentedShape a sh:NodeShape ;
     sh:targetClass :ToothAbsence ;
     sh:severity sh:Warning ;
@@ -392,15 +466,36 @@
             SELECT $this ?fdi WHERE {
                 $this :aboutStructure ?tooth .
                 ?segment a :SegmentedStructure ; :aboutStructure ?tooth .
+                FILTER NOT EXISTS { ?residue a :RootResidue ; :aboutStructure ?tooth }
                 ?tooth a :Tooth ; :hasPosition/:fdiNumber ?fdi .
             }""" ;
     ] .
 
-# A filling, caries, an endodontic treatment or a periapical lesion needs the natural tooth, its crown or its root.
-# An implant replaces both. Matched through the implant, not a crown on it: one splint can rest on implants and on
-# natural teeth.
+# A root residue is a root still in the jaw: a finding saying its tooth is absent contradicts it. Left out, as in
+# :AbsentToothFindingShape: a probable absence (a guess), and a tooth something replaces: an implant
+# (:ImplantToothFindingShape), a pontic or a denture, under which a root can stay.
+:RootResidueAbsenceShape a sh:NodeShape ;
+    sh:targetClass :RootResidue ;
+    sh:severity sh:Warning ;
+    sh:sparql [
+        sh:message "aboutStructure: {?absence} says tooth {?fdi} is absent, but this finding says its root is still there: a clinician should decide." ;
+        sh:prefixes <https://ditto.ing.unimore.it/toothfairy/ontology> ;
+        sh:select """
+            SELECT $this ?absence ?fdi WHERE {
+                $this :aboutStructure ?tooth .
+                ?a a :ToothAbsence ; :aboutStructure ?tooth .
+                FILTER NOT EXISTS { ?a :probable true }
+                FILTER NOT EXISTS { ?r :replacesTooth ?tooth }
+                ?tooth a :Tooth ; :hasPosition/:fdiNumber ?fdi .
+                BIND (STRAFTER(STR(?a), "#") AS ?absence)
+            }""" ;
+    ] .
+
+# A filling, caries, an endodontic treatment, a periapical lesion or a root residue needs the natural tooth, its
+# crown or its root. An implant replaces both. Matched through the implant, not a crown on it: one splint can rest on
+# implants and on natural teeth.
 :ImplantToothFindingShape a sh:NodeShape ;
-    sh:targetClass :Filling , :EndodonticTreatment , :Caries , :PeriapicalLesion ;
+    sh:targetClass :Filling , :EndodonticTreatment , :Caries , :PeriapicalLesion , :RootResidue ;
     sh:severity sh:Warning ;
     sh:sparql [
         sh:message "aboutStructure: {?implant}, an implant, stands in the place of tooth {?fdi}: no natural tooth is there for this finding, one of the two names the wrong tooth." ;
@@ -414,11 +509,13 @@
             }""" ;
     ] .
 
-# Nor can it be on a tooth stated absent: a root remnant is not an absence (:ToothAbsence). Left out: a probable
-# absence (a guess), a tooth the mask segments (:AbsentToothSegmentedShape flags the absence), and a tooth something
-# replaces: an implant (:ImplantToothFindingShape), a pontic or a denture, under which a root can stay.
+# Nor can it be on a tooth stated absent or extracted (a post-extraction socket): a root remnant is not an absence
+# (:ToothAbsence). Left out: a probable absence (a guess), a tooth the mask segments (:AbsentToothSegmentedShape flags
+# the absence), a tooth with a root residue (:RootResidueAbsenceShape flags the absence: the finding may be on the
+# root), and a tooth something replaces: an implant (:ImplantToothFindingShape), a pontic or a denture, under which a
+# root can stay. A crown only against a socket: reports put the crowns of a bridge's pontics on teeth they call absent.
 :AbsentToothFindingShape a sh:NodeShape ;
-    sh:targetClass :Filling , :EndodonticTreatment , :Caries , :PeriapicalLesion ;
+    sh:targetClass :Filling , :EndodonticTreatment , :Caries , :PeriapicalLesion , :Crown ;
     sh:severity sh:Warning ;
     sh:sparql [
         sh:message "aboutStructure: {?absence} says tooth {?fdi} is absent: one of the two names the wrong tooth, or a root remnant is left." ;
@@ -430,8 +527,80 @@
                 FILTER NOT EXISTS { ?a :probable true }
                 FILTER NOT EXISTS { ?r :replacesTooth ?tooth }
                 FILTER NOT EXISTS { ?s a :SegmentedStructure ; :aboutStructure ?tooth }
+                FILTER NOT EXISTS { ?residue a :RootResidue ; :aboutStructure ?tooth }
+                FILTER (NOT EXISTS { $this a :Crown } || EXISTS { ?a a :PostExtractionSocket })
                 ?tooth a :Tooth ; :hasPosition/:fdiNumber ?fdi .
                 BIND (STRAFTER(STR(?a), "#") AS ?absence)
+            }""" ;
+    ] .
+
+# A residual cyst is left in the bone after an extraction: the teeth it is located by should be gone. A warning: the
+# cyst may be of another kind, or located by a neighbouring tooth.
+:ResidualCystToothShape a sh:NodeShape ;
+    sh:targetClass :PathologicalLesion ;
+    sh:severity sh:Warning ;
+    sh:sparql [
+        sh:message "relatedTooth: the mask segments tooth {?fdi}, but a residual cyst is left where a tooth was extracted: the cyst may be of another kind, or by another tooth." ;
+        sh:prefixes <https://ditto.ing.unimore.it/toothfairy/ontology> ;
+        sh:select """
+            SELECT $this ?fdi WHERE {
+                $this :lesionKind "residual cyst" ; :relatedTooth ?tooth .
+                ?segment a :SegmentedStructure ; :aboutStructure ?tooth .
+                ?tooth :hasPosition/:fdiNumber ?fdi .
+            }""" ;
+    ] .
+
+# Osteosclerosis and condensing osteitis are dense bone, bright on CBCT; a cyst is a cavity, dark. A lesion described
+# as both contradicts itself: the parser misread one of the two.
+:LesionDensityShape a sh:NodeShape ;
+    sh:targetClass :PathologicalLesion ;
+    sh:severity sh:Warning ;
+    sh:sparql [
+        sh:message "radiodensity: a lesion with {?morphology} is not {?density}: one of the two was misread." ;
+        sh:prefixes <https://ditto.ing.unimore.it/toothfairy/ontology> ;
+        sh:select """
+            SELECT $this ?morphology ?density WHERE {
+                $this :lesionMorphology ?morphology ; :radiodensity ?density .
+                FILTER ((?morphology IN ("osteosclerosis", "condensing osteitis") && ?density = "radiolucent")
+                        || (?morphology = "cystic" && ?density = "radiopaque"))
+            }""" ;
+    ] .
+
+# A ridge atrophies where teeth were lost: the region of a jaw atrophy should hold a slot the mask does not segment.
+# Only an info: reports also call periodontal bone loss around present teeth an atrophy.
+:AtrophyDentateRegionShape a sh:NodeShape ;
+    sh:targetClass :JawAtrophy ;
+    sh:severity sh:Info ;
+    sh:sparql [
+        sh:message "relatedTooth: the mask segments every tooth of this atrophy's region ({?teeth}): it may be periodontal bone loss, or the region may be wrong." ;
+        sh:prefixes <https://ditto.ing.unimore.it/toothfairy/ontology> ;
+        sh:select """
+            SELECT $this (GROUP_CONCAT(DISTINCT STR(?fdi); separator=", ") AS ?teeth) WHERE {
+                $this :relatedTooth ?tooth .
+                ?segment a :SegmentedStructure ; :aboutStructure ?tooth .
+                ?tooth :hasPosition/:fdiNumber ?fdi .
+                FILTER NOT EXISTS {
+                    $this :relatedTooth ?slot .
+                    FILTER NOT EXISTS { ?s a :SegmentedStructure ; :aboutStructure ?slot }
+                }
+            } GROUP BY $this""" ;
+    ] .
+
+# A lesion one source calls periapical and another describes by the same tooth as a jaw lesion may be one lesion,
+# typed two ways. Only an info: a tooth can have both.
+:LesionTypedTwiceShape a sh:NodeShape ;
+    sh:targetClass :PathologicalLesion ;
+    sh:severity sh:Info ;
+    sh:sparql [
+        sh:message "relatedTooth: {?other}, a periapical lesion of tooth {?fdi}, comes from another source: the two may be one lesion." ;
+        sh:prefixes <https://ditto.ing.unimore.it/toothfairy/ontology> ;
+        sh:select """
+            SELECT DISTINCT $this ?other ?fdi WHERE {
+                $this :relatedTooth ?tooth .
+                ?o a :PeriapicalLesion ; :aboutStructure ?tooth ; :fromSource ?source .
+                FILTER NOT EXISTS { $this :fromSource ?source }
+                ?tooth :hasPosition/:fdiNumber ?fdi .
+                BIND (STRAFTER(STR(?o), "#") AS ?other)
             }""" ;
     ] .
 
