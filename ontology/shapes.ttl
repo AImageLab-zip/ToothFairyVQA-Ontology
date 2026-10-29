@@ -191,7 +191,7 @@
             SELECT DISTINCT $this ?other ?class ?fdi WHERE {
                 $this a ?cls ; :aboutStructure ?tooth .
                 ?o a ?cls ; :aboutStructure ?tooth ; :fromSource ?source .
-                FILTER (?cls IN (:Implant, :Crown, :Bridge, :PostAndCore, :RemovableProsthesis) && !sameTerm($this, ?o))
+                FILTER (?cls IN (:Implant, :Crown, :Bridge, :PostAndCore, :RemovableProsthesis, :HealingAbutment) && !sameTerm($this, ?o))
                 FILTER NOT EXISTS { $this :fromSource ?source }
                 ?tooth a :Tooth ; :hasPosition/:fdiNumber ?fdi .
                 BIND (STRAFTER(STR(?o), "#") AS ?other)
@@ -237,6 +237,62 @@
         sh:message "treatmentQuality: at most one of \"adequate\", \"inadequate\", \"underfilled\" or \"overfilled\"." ;
     ] .
 
+:ImplantShape a sh:NodeShape ;
+    sh:targetClass :Implant ;
+    sh:property [
+        sh:path :treatmentQuality ;
+        sh:maxCount 1 ;
+        sh:in ( "adequate" "inadequate" ) ;
+        sh:message "treatmentQuality: an implant is at most one of \"adequate\" or \"inadequate\"." ;
+    ] , [
+        sh:path :periImplantResorption ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:boolean ;
+        sh:message "periImplantResorption: at most one boolean." ;
+    ] .
+
+# :treatmentQuality, :severity and :radiodensity have no rdfs:domain (each is used on two classes): say where they go.
+:TreatmentQualityShape a sh:NodeShape ;
+    sh:targetSubjectsOf :treatmentQuality ;
+    sh:or ( [ sh:class :EndodonticTreatment ] [ sh:class :Implant ] ) ;
+    sh:message "treatmentQuality: only an endodontic treatment or an implant has a treatment quality." .
+
+:SeverityShape a sh:NodeShape ;
+    sh:targetSubjectsOf :severity ;
+    sh:or ( [ sh:class :Caries ] [ sh:class :SinusPathology ] ) ;
+    sh:message "severity: only caries or a sinus pathology has a severity." ;
+    sh:property [
+        sh:path :severity ;
+        sh:maxCount 1 ;
+        sh:in ( "mild" "moderate" "severe" ) ;
+        sh:message "severity: at most one of \"mild\", \"moderate\" or \"severe\"." ;
+    ] .
+
+:RadiodensityShape a sh:NodeShape ;
+    sh:targetSubjectsOf :radiodensity ;
+    sh:or ( [ sh:class :PeriapicalLesion ] [ sh:class :SinusPathology ] ) ;
+    sh:message "radiodensity: only a periapical lesion or a sinus pathology has a radiodensity." ;
+    sh:property [
+        sh:path :radiodensity ;
+        sh:maxCount 1 ;
+        sh:in ( "radiolucent" "radiopaque" "mixed" ) ;
+        sh:message "radiodensity: at most one of \"radiolucent\", \"radiopaque\" or \"mixed\"." ;
+    ] .
+
+:PeriapicalLesionShape a sh:NodeShape ;
+    sh:targetClass :PeriapicalLesion ;
+    sh:property [
+        sh:path :lesionKind ;
+        sh:maxCount 1 ;
+        sh:in ( "granuloma" "radicular cyst" "inflammatory cyst" "cementoma" ) ;
+        sh:message "lesionKind: at most one of \"granuloma\", \"radicular cyst\", \"inflammatory cyst\" or \"cementoma\"." ;
+    ] , [
+        sh:path :lesionMargins ;
+        sh:maxCount 1 ;
+        sh:in ( "regular" "irregular" ) ;
+        sh:message "lesionMargins: at most one of \"regular\" or \"irregular\"." ;
+    ] .
+
 :SinusPathologyShape a sh:NodeShape ;
     sh:targetClass :SinusPathology ;
     sh:property [
@@ -245,6 +301,84 @@
         sh:maxCount 1 ;
         sh:class :MaxillarySinus ;
         sh:message "aboutStructure: a sinus pathology is about exactly one maxillary sinus." ;
+    ] .
+
+# Mandibular canal and condyle findings are checked for form only: no rule compares them with the mask.
+:MandibularCanalCourseShape a sh:NodeShape ;
+    sh:targetClass :MandibularCanalCourse ;
+    sh:property [
+        sh:path :aboutStructure ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:class :AlveolarCanal ;
+        sh:message "aboutStructure: a mandibular canal course is about exactly one inferior alveolar canal." ;
+    ] , [
+        sh:path :relatedTooth ;
+        sh:class :Tooth ;
+        sh:message "relatedTooth: a tooth." ;
+    ] , [
+        sh:path :regularCourse ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:boolean ;
+        sh:message "regularCourse: at most one boolean." ;
+    ] , [
+        sh:path :canalPosition ;
+        sh:maxCount 1 ;
+        sh:in ( "lingual" "centrolingual" "central" "centrobuccal" "buccal" ) ;
+        sh:message "canalPosition: at most one of \"lingual\", \"centrolingual\", \"central\", \"centrobuccal\" or \"buccal\"." ;
+    ] , [
+        sh:path :canalDepth ;
+        sh:maxCount 1 ;
+        sh:in ( "superficial" "apical" ) ;
+        sh:message "canalDepth: at most one of \"superficial\" or \"apical\"." ;
+    ] , [
+        sh:path :canalToothContact ;
+        sh:maxCount 1 ;
+        sh:in ( "contact" "close" "between roots" "no contact" ) ;
+        sh:message "canalToothContact: at most one of \"contact\", \"close\", \"between roots\" or \"no contact\"." ;
+    ] , [
+        sh:path :canalVariant ;
+        sh:in ( "bifid" "anterior loop" ) ;
+        sh:message "canalVariant: \"bifid\" or \"anterior loop\"." ;
+    ] .
+
+# The canal runs in the mandible, on one side: its teeth are lower teeth of that side. A warning: a report can name
+# the wrong side or tooth.
+:CanalToothSideShape a sh:NodeShape ;
+    sh:targetClass :MandibularCanalCourse ;
+    sh:severity sh:Warning ;
+    sh:sparql [
+        sh:message "relatedTooth: tooth {?fdi} is not a lower tooth on the side of this canal." ;
+        sh:prefixes <https://ditto.ing.unimore.it/toothfairy/ontology> ;
+        sh:select """
+            SELECT $this ?fdi WHERE {
+                $this :aboutStructure/:hasPosition/:side ?side ; :relatedTooth/:hasPosition ?p .
+                ?p :fdiNumber ?fdi ; :side ?toothSide ; :jaw ?jaw .
+                FILTER (?toothSide != ?side || ?jaw != "lower")
+            }""" ;
+    ] .
+
+# A contact is with the roots of a tooth: say which.
+:CanalToothContactShape a sh:NodeShape ;
+    sh:targetSubjectsOf :canalToothContact ;
+    sh:property [
+        sh:path :relatedTooth ;
+        sh:minCount 1 ;
+        sh:message "relatedTooth: a canal-tooth contact needs the tooth it is about." ;
+    ] .
+
+:MandibularCondyleFindingShape a sh:NodeShape ;
+    sh:targetClass :MandibularCondyleFinding ;
+    sh:property [
+        sh:path :aboutStructure ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:class :MandibularCondyle ;
+        sh:message "aboutStructure: a mandibular condyle finding is about exactly one mandibular condyle." ;
+    ] , [
+        sh:path :condyleAlteration ;
+        sh:in ( "flattening" "cortical erosion" "osteophyte" "asymmetry" "remodeling" "displacement" ) ;
+        sh:message "condyleAlteration: \"flattening\", \"cortical erosion\", \"osteophyte\", \"asymmetry\", \"remodeling\" or \"displacement\"." ;
     ] .
 
 # A tooth the mask segments is there: a finding saying it is absent contradicts the mask.
@@ -333,11 +467,11 @@
     sh:property [
         sh:path rdf:type ;
         sh:qualifiedValueShape [
-            sh:in ( :Tooth :Pulp :IncisiveCanal :LingualCanal :MaxillarySinus :AlveolarCanal :Jawbone ) ;
+            sh:in ( :Tooth :Pulp :IncisiveCanal :LingualCanal :MaxillarySinus :AlveolarCanal :Jawbone :MandibularCondyle ) ;
         ] ;
         sh:qualifiedMinCount 1 ;
         sh:qualifiedMaxCount 1 ;
-        sh:message "rdf:type: a structure is exactly one of Tooth, Pulp, IncisiveCanal, LingualCanal, MaxillarySinus, AlveolarCanal, Jawbone." ;
+        sh:message "rdf:type: a structure is exactly one of Tooth, Pulp, IncisiveCanal, LingualCanal, MaxillarySinus, AlveolarCanal, Jawbone, MandibularCondyle." ;
     ] , [
         sh:path [ sh:inversePath :hasStructure ] ;
         sh:minCount 1 ;
@@ -406,6 +540,22 @@
         sh:message "side: alveolar and incisive canals are \"left\" or \"right\"." ;
     ] .
 
+:MandibularCondyleShape a sh:NodeShape ;
+    sh:targetClass :MandibularCondyle ;
+    sh:property [
+        sh:path :hasPosition ;
+        sh:class :SidePosition ;
+        sh:message "hasPosition: a mandibular condyle has a SidePosition." ;
+    ] , [
+        sh:path ( :hasPosition :jaw ) ;
+        sh:in ( "lower" ) ;
+        sh:message "jaw: a mandibular condyle is in the lower jaw." ;
+    ] , [
+        sh:path ( :hasPosition :side ) ;
+        sh:in ( "left" "right" ) ;
+        sh:message "side: a mandibular condyle is \"left\" or \"right\"." ;
+    ] .
+
 :LingualCanalShape a sh:NodeShape ;
     sh:targetClass :LingualCanal ;
     sh:property [
@@ -430,7 +580,7 @@
         sh:message "hasPosition: a jawbone has a JawPosition." ;
     ] .
 
-# Per patient: one tooth and one pulp per FDI number, one sinus, alveolar canal and
+# Per patient: one tooth and one pulp per FDI number, one sinus, alveolar canal, condyle and
 # incisive canal per side, one jawbone per jaw. Lingual canals are left out: a patient
 # can have more than one. Findings from different sources about tooth 36 attach to the
 # same tooth individual.
@@ -449,7 +599,7 @@
                 } UNION {
                     ?a a ?class ; :hasPosition/:side ?value .
                     ?b a ?class ; :hasPosition/:side ?value .
-                    FILTER (?class IN (:MaxillarySinus, :AlveolarCanal, :IncisiveCanal))
+                    FILTER (?class IN (:MaxillarySinus, :AlveolarCanal, :IncisiveCanal, :MandibularCondyle))
                 } UNION {
                     ?a a ?class ; :hasPosition/:jaw ?value .
                     ?b a ?class ; :hasPosition/:jaw ?value .

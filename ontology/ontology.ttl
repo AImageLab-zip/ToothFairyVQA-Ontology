@@ -192,6 +192,17 @@
     rdfs:label "implant"@en ;
     rdfs:comment "Artificial root placed in the jawbone. :replacesTooth for the slot of the tooth it replaces."@en .
 
+:periImplantResorption a owl:AnnotationProperty ;
+    rdfs:label "peri-implant resorption"@en ;
+    rdfs:comment "true when the source describes bone loss around the implant (peri-implantitis), usually with :treatmentQuality \"inadequate\"."@en ;
+    rdfs:domain :Implant ;
+    rdfs:range xsd:boolean .
+
+:HealingAbutment a owl:Class ;
+    rdfs:subClassOf :ProstheticDevice ;
+    rdfs:label "healing abutment"@en ;
+    rdfs:comment "Healing abutment, screw or cap on an implant, shaping the gum before the crown is placed. :replacesTooth the implant's slot."@en .
+
 :Filling a owl:Class ;
     rdfs:subClassOf :Restoration ;
     rdfs:label "filling"@en ;
@@ -202,10 +213,10 @@
     rdfs:label "endodontic treatment"@en ;
     rdfs:comment "Root canal treatment: the pulp of a tooth removed and its canals filled. About exactly one tooth."@en .
 
+# No rdfs:domain: used on endodontic treatments and implants. shapes.ttl says where, and which values each takes.
 :treatmentQuality a owl:AnnotationProperty ;
     rdfs:label "treatment quality"@en ;
-    rdfs:comment "How well the root canals are filled, when the source says: \"adequate\" (to the apex), \"underfilled\" (short of the apex), \"overfilled\" (beyond the apex, or material pushed out of the canal), or \"inadequate\" without saying how."@en ;
-    rdfs:domain :EndodonticTreatment ;
+    rdfs:comment "How good a treatment is, when the source says. Of an endodontic treatment, how well the root canals are filled: \"adequate\" (to the apex), \"underfilled\" (short of the apex), \"overfilled\" (beyond the apex, or material pushed out of the canal), or \"inadequate\" without saying how. Of an implant: \"adequate\" (well osseointegrated, stable) or \"inadequate\" (peri-implantitis, failed or poor osseointegration)."@en ;
     rdfs:range xsd:string .
 
 :OrthodonticAppliance a owl:Class ;
@@ -223,10 +234,87 @@
     rdfs:label "periapical lesion"@en ;
     rdfs:comment "Bone loss at the root tip (apex) of a tooth, usually from an infected pulp: granuloma, radicular cyst, abscess. Radiolucent on CBCT. About exactly one tooth: a lesion at the apices of several teeth is one finding per tooth."@en .
 
+:lesionKind a owl:AnnotationProperty ;
+    rdfs:label "lesion kind"@en ;
+    rdfs:comment "What a periapical lesion is, when the source names it: \"granuloma\", \"radicular cyst\", \"inflammatory cyst\" or \"cementoma\"."@en ;
+    rdfs:domain :PeriapicalLesion ;
+    rdfs:range xsd:string .
+
+:lesionMargins a owl:AnnotationProperty ;
+    rdfs:label "lesion margins"@en ;
+    rdfs:comment "The margins of a periapical lesion: \"regular\" (well defined, corticated) or \"irregular\" (ill defined, not corticated)."@en ;
+    rdfs:domain :PeriapicalLesion ;
+    rdfs:range xsd:string .
+
+# No rdfs:domain on :severity and :radiodensity: each is used on two classes. shapes.ttl says where.
+:severity a owl:AnnotationProperty ;
+    rdfs:label "severity"@en ;
+    rdfs:comment "How severe caries or a sinus pathology is, when the source says: \"mild\" (initial, superficial, slight), \"moderate\" or \"severe\" (deep, extensive, destructive, marked)."@en ;
+    rdfs:range xsd:string .
+
+:radiodensity a owl:AnnotationProperty ;
+    rdfs:label "radiodensity"@en ;
+    rdfs:comment "How a periapical lesion or a sinus content looks on CBCT, when the source says: \"radiolucent\" (dark: radiolucency, osteorarefaction), \"radiopaque\" (bright: osteocondensation, sclerosis, opacification) or \"mixed\"."@en ;
+    rdfs:range xsd:string .
+
 :SinusPathology a owl:Class ;
     rdfs:subClassOf :Finding ;
     rdfs:label "sinus pathology"@en ;
     rdfs:comment "A maxillary sinus that is not normal: mucosal thickening, sinusitis, a sinus not aerated, a polyp or retention cyst, foreign material. About exactly one :MaxillarySinus: \"bilateral\" is one finding per sinus."@en .
+
+# From the report ontology of the CBCT-Report project (MandibularCanalCourse, MandibularCondyleFinding). Its canal
+# trajectory mixes two axes, so it is split here into :canalPosition (across the bone) and :canalDepth (vertical).
+:MandibularCanalCourse a owl:Class ;
+    rdfs:subClassOf :Finding ;
+    rdfs:label "mandibular canal course"@en ;
+    rdfs:comment "Course and position of an inferior alveolar canal, the canal of the nerve to the lower teeth and lip, as a report describes it: where it runs across the mandibular body, how deep, how close to the roots of a tooth (:relatedTooth), anatomical variants. A regular course is a finding too. About exactly one :AlveolarCanal: \"mandibular canals\" is one finding per side."@en .
+
+:relatedTooth a owl:ObjectProperty ;
+    rdfs:label "related tooth"@en ;
+    rdfs:comment "The tooth whose roots a mandibular canal is described against, e.g. 48 in \"canal in close relationship with the roots of 48\". Not an :aboutStructure: the finding is about the canal, the tooth is only its landmark."@en ;
+    rdfs:domain :MandibularCanalCourse ;
+    rdfs:range :Tooth .
+
+:regularCourse a owl:AnnotationProperty ;
+    rdfs:label "regular course"@en ;
+    rdfs:comment "true when the report calls the canal's course regular, false when it calls it irregular or displaced."@en ;
+    rdfs:domain :MandibularCanalCourse ;
+    rdfs:range xsd:boolean .
+
+:canalPosition a owl:AnnotationProperty ;
+    rdfs:label "canal position"@en ;
+    rdfs:comment "Where the canal runs across the mandibular body, from the tongue side to the cheek side: \"lingual\", \"centrolingual\", \"central\", \"centrobuccal\" or \"buccal\" (\"vestibular\" in the reports)."@en ;
+    rdfs:domain :MandibularCanalCourse ;
+    rdfs:range xsd:string .
+
+:canalDepth a owl:AnnotationProperty ;
+    rdfs:label "canal depth"@en ;
+    rdfs:comment "Where the canal runs in height: \"superficial\" (close to the alveolar crest, usually where the ridge is atrophic) or \"apical\" (deep in the mandibular body, well below the root apices)."@en ;
+    rdfs:domain :MandibularCanalCourse ;
+    rdfs:range xsd:string .
+
+:canalToothContact a owl:AnnotationProperty ;
+    rdfs:label "canal-tooth contact"@en ;
+    rdfs:comment "How close the canal is to the roots of the :relatedTooth: \"contact\" (touching them), \"close\" (in close relationship, not said to touch), \"between roots\" (running between them) or \"no contact\" (the report says it does not touch them)."@en ;
+    rdfs:domain :MandibularCanalCourse ;
+    rdfs:range xsd:string .
+
+:canalVariant a owl:AnnotationProperty ;
+    rdfs:label "canal variant"@en ;
+    rdfs:comment "An anatomical variant of the canal: \"bifid\" (it splits in two branches) or \"anterior loop\" (it loops forward before the mental foramen)."@en ;
+    rdfs:domain :MandibularCanalCourse ;
+    rdfs:range xsd:string .
+
+:MandibularCondyleFinding a owl:Class ;
+    rdfs:subClassOf :Finding ;
+    rdfs:label "mandibular condyle finding"@en ;
+    rdfs:comment "A mandibular condyle (the head of the temporomandibular joint) that is not normal, as a report describes it. About exactly one :MandibularCondyle. A condyle \"regular in shape, correctly positioned in the glenoid fossa\" is no finding, and neither is one outside the scan."@en .
+
+:condyleAlteration a owl:AnnotationProperty ;
+    rdfs:label "condyle alteration"@en ;
+    rdfs:comment "How the condyle is not normal: \"flattening\" (the head loses its round profile), \"cortical erosion\" (its outer bone layer is worn through), \"osteophyte\" (a bony spur), \"asymmetry\" (it differs from the other condyle in shape or size), \"remodeling\" (its shape changed over time), \"displacement\" (it is out of place in the glenoid fossa)."@en ;
+    rdfs:domain :MandibularCondyleFinding ;
+    rdfs:range xsd:string .
 
 :aboutImplant a owl:ObjectProperty ;
     rdfs:label "about implant"@en ;
@@ -297,6 +385,11 @@
     rdfs:label "jawbone"@en ;
     rdfs:comment "Maxilla (upper) or mandible (lower)."@en .
 
+:MandibularCondyle a owl:Class ;
+    rdfs:subClassOf :AnatomicalStructure ;
+    rdfs:label "mandibular condyle"@en ;
+    rdfs:comment "Head of the mandibular ramus, seated in the glenoid fossa of the temporal bone: the temporomandibular joint, one per side. No mask label: dental CBCTs rarely include it, and a condyle inside the scan is part of the lower :Jawbone label."@en .
+
 # No rdfs:domain: an OWL annotation property can only have one named class as its domain,
 # and this one is used on :AnatomicalStructure and :Restoration. shapes.ttl says where.
 :segmentationLabel a owl:AnnotationProperty ;
@@ -319,7 +412,7 @@
 :SidePosition a owl:Class ;
     rdfs:subClassOf :StructurePosition ;
     rdfs:label "side position"@en ;
-    rdfs:comment "Side and jaw, for canals and maxillary sinuses."@en .
+    rdfs:comment "Side and jaw, for canals, maxillary sinuses and mandibular condyles."@en .
 
 :JawPosition a owl:Class ;
     rdfs:subClassOf :StructurePosition ;

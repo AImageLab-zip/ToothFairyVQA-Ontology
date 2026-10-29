@@ -88,6 +88,8 @@ STRUCTURES = {
     103: (TF.IncisiveCanal, "incisiveCanalLeft", "left", "lower"),
     104: (TF.IncisiveCanal, "incisiveCanalRight", "right", "lower"),
     105: (TF.LingualCanal, "lingualCanal", "midline", "lower"),
+    "condyleLeft": (TF.MandibularCondyle, "mandibularCondyleLeft", "left", "lower"),  # no mask label: from reports only
+    "condyleRight": (TF.MandibularCondyle, "mandibularCondyleRight", "right", "lower"),
     **{f: (TF.Tooth, f"tooth{f}", side_of(f), jaw_of(f)) for f in TEETH},
     **{f + 100: (TF.Pulp, f"pulp{f}", side_of(f), jaw_of(f)) for f in TEETH},
 }

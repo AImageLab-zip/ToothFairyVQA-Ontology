@@ -5,6 +5,7 @@
 //   reference: like docs/example.png: the viewer's attenuated MIP as a grey CBCT cylinder on white, see-through lit
 //              labels in the example's colours (rust mandible, cyan maxilla, ...), near-level camera
 //   viewer:    the viewer as it renders, on black: its attenuated MIP (soft tissue windowed out) and labels at 65%
+// SCALE=2 renders twice the pixels; BLACK=1 puts the reference look on black.
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import fs from "node:fs";
@@ -14,6 +15,7 @@ import os from "node:os";
 import path from "node:path";
 
 const FRAMES = Number(process.env.FRAMES ?? 720), FPS = 30;  // 0.5 degree per frame: 24 s per turn
+const SCALE = Number(process.env.SCALE ?? 1), BLACK = Boolean(process.env.BLACK);  // SCALE=2: twice the pixels; BLACK=1: on black
 const noMask = process.argv.includes("--no-mask");
 const [caseDir, out, lookName = "reference"] = process.argv.slice(2).filter((a) => a !== "--no-mask");
 const LOOK = {
@@ -104,7 +106,7 @@ const MASK_LOOP = `      vec4 acc = vec4(0.0);
 `;
 
 let js = fs.readFileSync(`${ext}/dist/webview.js`, "utf8");
-js = patch(js, "renderer.setClearColor(329741, 1);", `renderer.setClearColor(${LOOK.white ? 16777215 : 0}, 1);`);  // not navy
+js = patch(js, "renderer.setClearColor(329741, 1);", `renderer.setClearColor(${LOOK.white && !BLACK ? 16777215 : 0}, 1);`);  // not navy
 js = patch(js, "var MAX_TEXTURE_DIMENSION = 256;", "var MAX_TEXTURE_DIMENSION = 512;");  // full-res textures, offline
 js = patch(js, "    controls.update();\n    requestRender();\n    return {\n",
   "    controls.update();\n    requestRender();\n    window.__tf = { camera, controls, originAxes, range: loaded.range };\n    return {\n");
@@ -141,7 +143,7 @@ await once(server, "listening");
 const browser = await chromium.launch({ executablePath: "/usr/bin/google-chrome",
   args: ["--use-angle=vulkan", "--enable-features=Vulkan", "--ignore-gpu-blocklist", "--enable-gpu"] });
 try {
-  const page = await browser.newPage({ viewport: { width: LOOK.width, height: LOOK.height }, bypassCSP: true });
+  const page = await browser.newPage({ viewport: { width: LOOK.width, height: LOOK.height }, deviceScaleFactor: SCALE, bypassCSP: true });
   page.on("pageerror", (e) => console.error(e));
   page.on("console", (m) => m.type() === "error" && !m.text().includes("404") && console.error(m.text()));
   await page.goto(`http://127.0.0.1:${server.address().port}/`);

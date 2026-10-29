@@ -4,7 +4,7 @@
 <title>Mouth graph pipeline</title>
 <!-- The frames of pipeline_video.mjs: render(t) draws the video at t seconds, from the case data init() receives. -->
 <style>
-  :root { --bg: #0b1020; --panel: #0f172a; --panel2: #131d33; --line: #1e293b; --text: #e2e8f0; --muted: #94a3b8;
+  :root { --bg: #000; --panel: #000; --panel2: #0d1117; --line: #2a3342; --text: #e2e8f0; --muted: #94a3b8;
     /* the case viewer's colours for these kinds (index.html CASE_KINDS) */
     --cbct: #fde047; --mask: #67e8f9; --report: #a5b4fc; --implant: #f472b6; --crown: #f97316; --tooth: #60a5fa;
     --absence: #d6d3d1; --ok: #34d399; }
@@ -25,11 +25,6 @@
   .tag { font: 14px/1.45 "DejaVu Sans Mono", monospace; color: var(--muted); border-left: 3px solid var(--c); padding: 2px 0 2px 10px; }
   .tag b { color: var(--text); font-weight: normal; }
 
-  #title { inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
-  #title .kicker { font-size: 18px; letter-spacing: .3em; text-transform: uppercase; color: var(--muted); }
-  #title h1 { font-size: 54px; font-weight: 600; margin: 18px 0 14px; letter-spacing: -.01em; }
-  #title p { margin: 4px; font-size: 26px; color: #cbd5e1; }
-  #title p.small { font-size: 19px; color: var(--muted); margin-top: 26px; }
 
   #rail { left: 0; top: 26px; width: 1920px; display: flex; justify-content: center; gap: 34px; font-size: 17px; }
   #rail span { display: flex; align-items: center; gap: 8px; color: var(--muted); }
@@ -38,7 +33,7 @@
   #rail span.now { color: var(--text); } #rail span.now b { background: var(--text); color: var(--bg); }
 
   .cap { left: 0; width: 1920px; top: 958px; text-align: center; }
-  .cap div { display: inline-block; padding: 8px 26px 10px; border-radius: 12px; background: #0b1020d9; }
+  .cap div { display: inline-block; padding: 8px 26px 10px; border-radius: 12px; background: #000000d9; }
   .cap b { display: block; font-size: 30px; font-weight: 600; }
   .cap span { font-size: 19px; color: var(--muted); }
 
@@ -93,11 +88,10 @@
     border-radius: 10px; border: 1.5px dashed #475569; }
   #note b { color: var(--text); }
 
-  #imaging { left: 380px; top: 96px; width: 1160px; height: 846px; padding: 0; overflow: hidden; background: #fff; }
+  #imaging { left: 380px; top: 96px; width: 1160px; height: 846px; padding: 0; overflow: hidden; }
   #imaging img { width: 1160px; height: 816px; display: block; margin-top: 30px; }
-  #imaging .hd { position: absolute; left: 20px; top: 14px; color: #475569; }
-  #imaging .hd code { color: #0f172a; }
-  #ring { width: 120px; height: 190px; border-radius: 50%; border: 4px solid var(--implant); box-shadow: 0 0 0 3px #fff; }
+  #imaging .hd { position: absolute; left: 20px; top: 14px; }
+  #ring { width: 120px; height: 190px; border-radius: 50%; border: 4px solid var(--implant); box-shadow: 0 0 0 3px #000; }
   #ringLabel { font-size: 18px; padding: 3px 10px; border-radius: 6px; background: var(--implant); color: #0b1020; font-weight: 600; }
   #viewer { left: 0; top: 0; width: 1920px; height: 1080px; }
   #end { inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
@@ -106,12 +100,6 @@
   #end p { margin: 4px; font-size: 24px; color: #cbd5e1; }
   #end p.small { font-size: 18px; color: var(--muted); margin-top: 30px; }
 </style>
-
-<div id="title">
-  <div class="kicker">ToothFairy ontology</div>
-  <h1>From CBCT, mask and reports to an ontology graph</h1>
-  <p class="small">ToothFairy4, case F020</p>
-</div>
 
 <div id="rail"><span><b>1</b>Sources</span><span><b>2</b>Facts</span><span><b>3</b>Ontology</span>
   <span><b>4</b>Patient graph</span><span><b>5</b>Visualization</span></div>
@@ -155,7 +143,7 @@
   <div class="sub">Reusable classes, each under its superclass, and properties: the same for every case</div>
 </div>
 <div id="graphPanel" class="panel" style="left:1000px;top:96px;width:860px;height:826px">
-  <div class="hd">Patient graph <code>case F020</code></div>
+  <div class="hd">Patient graph <code>patient.ttl</code></div>
   <div class="sub">This patient's individuals and their links</div>
 </div>
 <svg id="svg" width="1920" height="1080" style="left:0;top:0">
@@ -164,7 +152,7 @@
   <g id="tree"></g><g id="typeLinks"></g><g id="edges"></g><g id="pipeArrows"></g>
 </svg>
 <div id="code" class="card">
-  <div class="hd">Turtle <code>data/ttl_report/F020.ttl</code> <span class="muted">(excerpt)</span>
+  <div class="hd">Turtle <code>data/ttl_report/patient.ttl</code> <span class="muted">(excerpt)</span>
     <span class="key"><span><i style="--c:var(--mask)"></i>mask</span><span><i style="--c:var(--report)"></i>reports</span><span><i style="background:linear-gradient(var(--mask) 50%, var(--report) 50%)"></i>both</span>
       <span><i style="--c:#e2e8f0"></i>merge</span></span></div>
   <div id="lines"></div>
@@ -177,17 +165,13 @@
 <div id="ring"></div><div id="ringLabel">implant 25</div>
 <img id="viewer">
 
-<div id="end">
-  <h2>ToothFairy ontology</h2>
-  <p class="small">ToothFairy4, case F020</p>
-</div>
 
 <div class="cap" id="cap1"><div><b>One patient, three sources</b><span>A CBCT scan, its segmentation mask and two radiology reports of the same mouth</span></div></div>
 <div class="cap" id="cap2"><div><b>Extract the facts</b><span>Each fact keeps the sources that support it · FDI tooth numbers are the shared key</span></div></div>
 <div class="cap" id="cap3"><div><b>Map them to the ontology</b><span>Reusable vocabulary on the left, this patient's individuals on the right · a = rdf:type</span></div></div>
 <div class="cap" id="cap4"><div><b>One graph per patient</b><span>The merge joins mask and report findings into one Turtle file, then SHACL validates it</span></div></div>
 <div class="cap" id="cap5"><div><b>Visualization: the imaging</b><span>CBCT and mask rendered in 3D from their own files</span></div></div>
-<div class="cap" id="cap6" style="width:1380px"><div><b>Visualization: the ontology graph</b><span>The case viewer draws F020.ttl: each structure at its mask centroid, findings linked to it</span></div></div>
+<div class="cap" id="cap6" style="width:1380px"><div><b>Visualization: the ontology graph</b><span>The case viewer draws patient.ttl: each structure at its mask centroid, findings linked to it</span></div></div>
 
 <script>
 const $ = (id) => document.getElementById(id);
@@ -209,8 +193,8 @@ function svgEl(tag, attrs) {
 }
 
 // scene windows, seconds
-const T = { title: [0, 4.2], sources: [3.8, 15.6], facts: [15, 31.4], onto: [31, 44.4], ttl: [44, 57.4], imaging: [57, 64.8],
-  viewer: [64, 80.9], end: [80.4, 85.5] };
+const T = { sources: [3.8, 15.6], facts: [15, 31.4], onto: [31, 44.4], ttl: [44, 57.4], imaging: [57, 64.8],
+  viewer: [64, 84.4] };
 const STEPS = [[3.8, 15.2], [15.2, 31.2], [31.2, 44.2], [44.2, 57.2], [57.2, 64.6]];
 const FACT_AT = [17, 19.6, 22.2, 24.8, 27.4];
 // the turntable clip starts facing the patient and turns 0.5 degree a frame, a full turn in 720: play it from 30 degrees
@@ -275,7 +259,7 @@ const rect = (el) => el.getBoundingClientRect();
 const PIPE = [['pA', 'cbct/volume.nii.gz · header', 'cbct', 60, 96], ['pB', 'mask/mask.nii.gz', 'mask', 60, 146],
   ['pD', 'reports_en/*.txt · 2 reports', 'report', 60, 196], ['pC', 'mask_parser.py', 'mask', 470, 121],
   ['pE', 'split_reports.py → report_parser.py (LLM)', 'report', 470, 196], ['pF', 'merge.py', null, 1000, 158],
-  ['pG', 'F020.ttl', null, 1190, 158], ['pH', 'pyshacl · shapes.ttl  ✓ conforms', 'ok', 1370, 158]];
+  ['pG', 'patient.ttl', null, 1190, 158], ['pH', 'pyshacl · shapes.ttl  ✓ conforms', 'ok', 1370, 158]];
 const PIPE_LINKS = [['pA', 'pC'], ['pB', 'pC'], ['pD', 'pE'], ['pC', 'pF'], ['pE', 'pF'], ['pF', 'pG'], ['pG', 'pH']];
 
 function init(data) {
@@ -358,13 +342,13 @@ function init(data) {
   }).join('');
 }
 
-async function render(t) {
-  // title and step rail
-  show($('title'), win(t, -1, T.title[1]), `translateY(${-10 * ramp(t, 3, 4.2)}px)`);
-  show($('rail'), win(t, STEPS[0][0], STEPS[4][1]));
+async function render(t, a = null, b = null) {
+  // step rail and captions, faded in after the clip's start a and out by its end b: a clip starts and ends on a picture
+  const text = (a === null ? 1 : ramp(t, a + .2, a + .8)) * (b === null ? 1 : 1 - ramp(t, b - .6, b));
+  show($('rail'), text * win(t, STEPS[0][0], STEPS[4][1]));
   [...$('rail').children].forEach((s, i) => s.className = t >= STEPS[i][0] && t < STEPS[i][1] ? 'now' : '');
-  [[1, 4.3, 15.2], [2, 15.6, 31], [3, 31.5, 44], [4, 44.5, 57], [5, 57.6, 64.2], [6, 65, 80.4]]
-    .forEach(([n, a, b]) => show($(`cap${n}`), win(t, a, b), `translateY(${8 * (1 - ramp(t, a, a + .6))}px)`));
+  [[1, 4.3, 15.2], [2, 15.6, 31], [3, 31.5, 44], [4, 44.5, 57], [5, 57.6, 64.2], [6, 65, 84.4]]
+    .forEach(([n, from, to]) => show($(`cap${n}`), text * win(t, from, to), `translateY(${8 * (1 - ramp(t, from, from + .6))}px)`));
 
   // scene 1: the sources; the slices scroll from the midline to the implant's slice
   const n = Math.round(lerp(0, D.slices.length - 1, ramp(t, 5.4, 10.4)));
@@ -496,7 +480,6 @@ async function render(t) {
   const v = win(t, T.viewer[0], T.viewer[1] + 2, .8);
   show($('viewer'), v);
   if (v > 0) await frame($('viewer'), 'viewer', Math.min(D.viewerFrames - 1, VIEWER_SKIP + Math.max(0, Math.round((t - T.viewer[0]) * 30))));
-  show($('end'), win(t, T.end[0], T.end[1] + 2, .8));
 }
 
 async function frame(img, clip, n) {  // frame n (from 0) of a clip, decoded before the screenshot

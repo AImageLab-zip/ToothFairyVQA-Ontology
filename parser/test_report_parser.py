@@ -23,9 +23,9 @@ REPORTS = [("X001/reports_en/a.txt", "Absence of teeth 36, 37.\nPrevious extract
            ("X001/reports_en/b.txt", "Prosthetic crown on tooth 46. Complete removable denture in the upper arch.")]
 
 
-def finding(type, about=(), supports=(), replaces=(), jaw="", quotes=(), sinus=(), quality=""):
+def finding(type, about=(), supports=(), replaces=(), jaw="", quotes=(), side=(), quality="", attributes=()):
     return {"type": type, "about": list(about), "supports": list(supports), "replaces": list(replaces), "jaw": jaw,
-            "sinus": list(sinus), "quality": quality, "quotes": list(quotes)}
+            "side": list(side), "quality": quality, "attributes": list(attributes), "quotes": list(quotes)}
 
 
 FINDINGS = [
@@ -57,7 +57,7 @@ def test_report_parser():
     [denture] = of(TF.RemovableProsthesis)
     assert teeth(denture) == ["jawboneUpper"] and sources(denture) == ["report2"]
     assert of(TF.Bridge) == [] and of(TF.PostAndCore) == []
-    assert [w.split(" dropped: ")[1].split(":")[0] for w in warnings] == ["no quote found in the reports"] * 2 + ["no tooth, jaw or sinus"]  # bridge, its pontic
+    assert [w.split(" dropped: ")[1].split(":")[0] for w in warnings] == ["no quote found in the reports"] * 2 + ["no tooth, jaw or side"]  # bridge, its pontic
     assert (N.report2, TF.filename, Literal("X001/reports_en/b.txt")) in g
     assert validate(g, shacl_graph=SHAPES, ont_graph=ONTOLOGY, inference="rdfs")[0]  # no mask: no cross-checks
 
@@ -224,8 +224,8 @@ def test_by_key():
         finding("EndodonticTreatment", about=[47], quality="inadequate", quotes=["Endodontic treatment of 47, inadequate"]),
         finding("EndodonticTreatment", about=[47], quality="overfilled", quotes=["Endodontic treatment of 47, inadequate, overfilled"]),
         finding("PeriapicalLesion", about=[31, 32], quotes=["Periapical lesions at 31-32"]),
-        finding("SinusPathology", about=[26], sinus=["left", "right"], quotes=["Bilateral mucosal thickening"]),  # 26: ignored
-        finding("Caries", about=[15], sinus=["left"], quality="overfilled", quotes=["Caries on 15"]),  # sinus, quality: ignored
+        finding("SinusPathology", about=[26], side=["left", "right"], quotes=["Bilateral mucosal thickening"]),  # 26: ignored
+        finding("Caries", about=[15], side=["left"], quality="overfilled", quotes=["Caries on 15"]),  # side, quality: ignored
         finding("Caries", about=[11, 12], quotes=["Caries on almost all teeth"])])  # teeth not named: dropped
     about = lambda node: [str(o).split("#")[1] for o in g.objects(node, TF.aboutStructure)]
     sources = lambda node: sorted(str(o).split("#")[1] for o in g.objects(node, TF.fromSource))
@@ -239,6 +239,70 @@ def test_by_key():
     assert merge.describe(g) == {}
     conforms, _, report = validate(g, shacl_graph=SHAPES, ont_graph=ONTOLOGY, inference="rdfs", allow_warnings=True)
     assert conforms and "another endodontic treatment of tooth 36" in report
+
+
+def test_attributes():
+    """Attributes go to their property, on the types they apply to, one value each but for canal variants and condyle
+    alterations. A sinus, canal or condyle finding is one per side; a canal's teeth are related teeth, and give its
+    side when none is said. Implants judged differently are not merged."""
+    text = ("Implant in 36 with peri-implant bone resorption. Healing screw on the implant in 46. Deep caries of 15. "
+            "Apical granuloma of 26, radiolucent. Mild mucosal thickening of the left maxillary sinus. Regular course "
+            "of the mandibular canals. Left mandibular canal in close relationship with 38. Right mandibular canal "
+            "close to 48 and 47. Flattened, remodeled right condyle.")
+    g = to_graph("X001", [("X001/reports_en/a.txt", text)], [
+        finding("Implant", replaces=[36], quality="inadequate", attributes=["peri-implant resorption", "severe"],  # not an implant's
+                quotes=["Implant in 36 with peri-implant bone resorption"]),
+        finding("HealingAbutment", replaces=[46], quality="adequate", quotes=["Healing screw on the implant in 46"]),
+        finding("Caries", about=[15], attributes=["severe", "mild", "granuloma"], quotes=["Deep caries of 15"]),  # the first severity
+        finding("PeriapicalLesion", about=[26], attributes=["granuloma", "regular margins"], quotes=["Apical granuloma of 26"]),
+        finding("PeriapicalLesion", about=[26], attributes=["radiolucent"], quotes=["Apical granuloma of 26, radiolucent"]),  # the same one
+        finding("Caries", about=[15], attributes=["mild"], quotes=["Deep caries of 15"]),  # graded otherwise: another
+        finding("MandibularCanalCourse", side=["left"], attributes=["regular course", "no contact"],  # with no tooth: no contact
+                quotes=["Regular course of the mandibular canals"]),
+        finding("SinusPathology", side=["left"], attributes=["mild"], quotes=["Mild mucosal thickening of the left maxillary sinus"]),
+        finding("MandibularCanalCourse", side=["left", "right"], attributes=["regular course"], quotes=["Regular course of the mandibular canals"]),
+        finding("MandibularCanalCourse", about=[38], attributes=["close", "contact"], quotes=["Left mandibular canal in close relationship with 38"]),
+        finding("MandibularCanalCourse", about=[48, 47], side=["right"], attributes=["close"], quotes=["Right mandibular canal close to 48 and 47"]),
+        finding("MandibularCondyleFinding", side=["right"], attributes=["flattening", "remodeling"], quotes=["Flattened, remodeled right condyle"])],
+        lambda msg: None)
+    local = lambda o: str(o).split("#")[1]
+    values = lambda node, p: sorted(o.toPython() for o in g.objects(node, p))
+    [implant], [abutment], caries, [lesion], [sinus] = (list(g.subjects(RDF.type, c)) for c in (
+        TF.Implant, TF.HealingAbutment, TF.Caries, TF.PeriapicalLesion, TF.SinusPathology))
+    assert values(implant, TF.treatmentQuality) == ["inadequate"] and values(implant, TF.periImplantResorption) == [True]
+    assert values(implant, TF.severity) == [] and values(abutment, TF.treatmentQuality) == []
+    assert sorted(local(g.value(a, TF.aboutStructure)) for a in g.subjects(RDF.type, TF.ToothAbsence)) == ["tooth36", "tooth46"]
+    assert not any((a, TF.treatmentQuality, None) in g for a in g.subjects(RDF.type, TF.ToothAbsence))  # not the implant's
+    assert sorted(values(c, TF.severity) for c in caries) == [["mild"], ["severe"]] and not any(values(c, TF.lesionKind) for c in caries)
+    assert [values(lesion, p) for p in (TF.lesionKind, TF.radiodensity, TF.lesionMargins)] == [["granuloma"], ["radiolucent"], ["regular"]]
+    assert local(g.value(sinus, TF.aboutStructure)) == "maxillarySinusLeft" and values(sinus, TF.severity) == ["mild"]
+    canals = sorted((local(g.value(c, TF.aboutStructure)), g.value(c, TF.regularCourse) is not None,
+                     sorted(map(local, g.objects(c, TF.relatedTooth))), values(c, TF.canalToothContact))
+                    for c in g.subjects(RDF.type, TF.MandibularCanalCourse))
+    assert canals == [("alveolarCanalLeft", False, ["tooth38"], ["close"]), ("alveolarCanalLeft", True, [], []),
+                      ("alveolarCanalRight", False, ["tooth47", "tooth48"], ["close"]), ("alveolarCanalRight", True, [], [])]
+    [condyle] = g.subjects(RDF.type, TF.MandibularCondyleFinding)
+    assert g.value(condyle, TF.aboutStructure) == N.mandibularCondyleRight and (N.mandibularCondyleRight, RDF.type, TF.MandibularCondyle) in g
+    assert values(condyle, TF.condyleAlteration) == ["flattening", "remodeling"]
+    assert validate(g, shacl_graph=SHAPES, ont_graph=ONTOLOGY, inference="rdfs")[0]
+    assert merge.describe(g).keys() == {implant, abutment} | set(g.subjects(RDF.type, TF.ToothAbsence))  # canals, condyles: BY_KEY
+
+    reports = [("X001/reports_en/a.txt", "Implant in 36 with peri-implantitis."), ("X001/reports_en/b.txt", "Implant in 36, well osseointegrated.")]
+    for group, why in ((["implant1", "reportImplant1", "reportImplant2"], "qualities disagree"), (["implant1", "reportImplant2"], None)):
+        g = to_graph("X001", reports, [
+            finding("Implant", replaces=[36], quality="inadequate", quotes=["Implant in 36 with peri-implantitis"]),
+            finding("Implant", replaces=[36], quality="adequate", quotes=["Implant in 36, well osseointegrated"])], lambda msg: None)
+        for t in [(N.mask, RDF.type, TF.SegmentationMask), (N.implant1, RDF.type, TF.Implant), (N.implant1, TF.replacesTooth, N.tooth36),
+                  (N.implant1, TF.fromSource, N.mask), (N.implant1, TF.centroid, Literal("1 2 3"))]:
+            g.add(t)
+        asked, warnings = [], []
+        merge.ask = lambda prompt, schema: (asked.append(prompt) or {"groups": [group]}, 0)
+        merge.consolidate(g, "X001", warnings.append)
+        assert '"quality": ["inadequate"]' in asked[0]
+        if why:
+            assert warnings == [f"X001: not merged ({why}): implant1, reportImplant1, reportImplant2"]
+        else:
+            assert warnings == [] and values(N.implant1, TF.treatmentQuality) == ["adequate"] and (N.reportImplant2, None, None) not in g
 
 
 def test_free():
@@ -283,6 +347,7 @@ def test_retry():
 if __name__ == "__main__":
     test_retry()
     test_free()
+    test_attributes()
     test_by_key()
     test_probable()
     test_report_parser()

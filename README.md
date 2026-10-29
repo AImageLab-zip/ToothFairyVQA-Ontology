@@ -147,14 +147,16 @@ python parser/merge.py data/ttl_report data/ttl_segmentation_report data/ttl_tex
 The LLM reads the reports in two steps, answering JSON. Step 1 splits each report into its findings, one phrase per
 object (a missing tooth, a crown, a bridge...), each with the report sentence it comes from, copied verbatim, and
 writes them to `<case>.json`; a case split already is not split again. Step 2 types each finding on its own as a
-tooth absence, a prosthetic device, an implant, an orthodontic appliance, a filling, an endodontic treatment (with its
-quality, when the report judges it), caries, a periapical lesion, a sinus pathology or none of these, with its teeth or
-sinuses: rerun it alone when the ontology gains finding types. A finding comes from the reports its sentence is found in; one whose
+tooth absence, a prosthetic device, an implant, a healing abutment, an orthodontic appliance, a filling, an endodontic
+treatment, caries, a periapical lesion, a sinus pathology, a mandibular canal course, a mandibular condyle finding or
+none of these, with its teeth or sides and the attributes the report gives it (an implant's or treatment's quality, a
+severity, a lesion kind, a canal's position...; see `docs/report-findings.md`): rerun it alone when the ontology gains
+finding types or attributes. A finding comes from the reports its sentence is found in; one whose
 sentence is found nowhere is dropped with a warning on stderr, and step 1 warns about a report sentence it left out
 or a finding naming a tooth its sentence does not, by number or range.
-The same finding in several reports is one finding. No mask segments fillings, endodontic treatments, caries,
-periapical lesions or sinus pathologies: they are one finding per tooth or sinus, merged on it alone, and the merge
-leaves them out of the LLM grouping. `--free` types only these, and only the phrases that may name one (a third),
+The same finding in several reports is one finding. No mask finding matches fillings, endodontic treatments, caries,
+periapical lesions, sinus pathologies, mandibular canal courses or condyle findings: they are one finding per tooth or
+side, merged on it and their attributes alone, and the merge leaves them out of the LLM grouping. `--free` types only these, and only the phrases that may name one (a third),
 into a folder of their own: that is how they were added to `data/ttl_textual_report` without retyping the prostheses
 and absences checked against the masks, so give both folders to the merge (a step 2 without `--free` types them
 too: then leave the `--free` folder out). `LLM_SHOW=1` prints every prompt, the model's reasoning and its

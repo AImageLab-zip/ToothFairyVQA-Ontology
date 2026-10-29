@@ -43,6 +43,9 @@ segs = lambda *ns: ' '.join(f':s{n} a :SegmentedStructure ; :aboutStructure :t{n
 REPORT = ' :r a :TextReport ; :filename "a.txt" .'
 CROWNS = ' :c35 a :Crown ; :aboutStructure :t35 ; :fromSource :m . :c37 a :Crown ; :aboutStructure :t37 ; :fromSource :m .'  # mask crowns on the abutments 35 and 37
 SINUS = ':pt a :Patient ; :hasStructure :s . :s a :MaxillarySinus ; :hasPosition [ ' + side('left', 'upper') + ' ] . '  # the left sinus
+CANAL = GAP + ' :pt :hasStructure :c . :c a :AlveolarCanal ; :hasPosition [ ' + side('left', 'lower') + ' ] .'  # left canal, teeth 35-37
+CONDYLE = ':pt a :Patient ; :hasStructure :k . :k a :MandibularCondyle ; :hasPosition [ ' + side('left', 'lower') + ' ] . '
+OTHER = lambda n, s, j: f' :pt :hasStructure :t{n} . :t{n} a :Tooth ; :hasPosition [ a :ToothPosition ; :fdiNumber {n} ; :side "{s}" ; :jaw "{j}" ] .'
 
 VALID = [
     ':m a :Metadata .',  # every property is optional
@@ -106,6 +109,20 @@ VALID = [
     TOOTH + ' :c a :Crown ; :aboutStructure :t ; :fromSource :r . :k a :Caries ; :aboutStructure :t ; :fromSource :r .' + REPORT,
     TOOTH + ' :a a :ToothAbsence ; :aboutStructure :t ; :fromSource :r ; :probable true . :f a :Filling ; :aboutStructure :t ; :fromSource :r .' + REPORT,
     GAP + ' :b a :Bridge ; :supportTooth :t35, :t37 ; :replacesTooth :t36 ; :fromSource :r . :a a :ToothAbsence ; :aboutStructure :t36 ; :fromSource :r . :e a :EndodonticTreatment ; :aboutStructure :t36 ; :fromSource :r .' + REPORT,
+    # mandibular canal and condyle findings: every field is optional
+    CANAL + ' :f a :MandibularCanalCourse ; :aboutStructure :c ; :fromSource :r .' + REPORT,
+    CANAL + ' :f a :MandibularCanalCourse ; :aboutStructure :c ; :fromSource :r ; :regularCourse true ; :canalPosition "centrolingual" ; :canalDepth "superficial" ; :canalVariant "bifid", "anterior loop" .' + REPORT,
+    CANAL + ' :f a :MandibularCanalCourse ; :aboutStructure :c ; :fromSource :r ; :relatedTooth :t36, :t37 ; :canalToothContact "close" .' + REPORT,
+    # no segmentation check: a canal related to a tooth the mask does not segment raises nothing
+    CANAL + ' :pt :hasModality :cbct . :cbct a :CBCT . :m :ofModality :cbct . :f a :MandibularCanalCourse ; :aboutStructure :c ; :fromSource :r ; :relatedTooth :t36 ; :canalToothContact "contact" .' + REPORT,
+    mouth('MandibularCondyle', side('left', 'lower'), side('right', 'lower')),
+    CONDYLE + ':f a :MandibularCondyleFinding ; :aboutStructure :k ; :fromSource :r ; :condyleAlteration "flattening", "osteophyte" .' + REPORT,
+    # attributes
+    GAP + ' :i a :Implant ; :replacesTooth :t36 ; :fromSource :r ; :treatmentQuality "inadequate" ; :periImplantResorption true .' + REPORT,
+    GAP + ' :h a :HealingAbutment ; :replacesTooth :t36 ; :fromSource :r .' + REPORT,
+    TOOTH + ' :k a :Caries ; :aboutStructure :t ; :fromSource :r ; :severity "severe" .' + REPORT,
+    TOOTH + ' :l a :PeriapicalLesion ; :aboutStructure :t ; :fromSource :r ; :lesionKind "granuloma" ; :radiodensity "radiolucent" ; :lesionMargins "regular" .' + REPORT,
+    SINUS + ':f a :SinusPathology ; :aboutStructure :s ; :fromSource :r ; :severity "mild" ; :radiodensity "radiopaque" .' + REPORT,
 ]
 INVALID = [
     ':m a :Metadata ; :spacing "0.3, 0.3, 0.3" .',          # commas
@@ -211,6 +228,36 @@ INVALID = [
     TOOTH + ' :f a :SinusPathology ; :aboutStructure :t ; :fromSource :r .' + REPORT,
     TOOTH + ' :e a :EndodonticTreatment ; :aboutStructure :t ; :fromSource :r ; :treatmentQuality "bad" .' + REPORT,
     TOOTH + ' :e a :EndodonticTreatment ; :aboutStructure :t ; :fromSource :r ; :treatmentQuality "adequate", "underfilled" .' + REPORT,
+    # a mandibular canal course is about one inferior alveolar canal, its teeth lower ones of its side
+    CANAL + ' :f a :MandibularCanalCourse ; :aboutStructure :t36 ; :fromSource :r .' + REPORT,
+    CANAL + ' :pt :hasStructure :c2 . :c2 a :AlveolarCanal ; :hasPosition [ ' + side('right', 'lower') + ' ] . :f a :MandibularCanalCourse ; :aboutStructure :c, :c2 ; :fromSource :r .' + REPORT,
+    CANAL + ' :f a :MandibularCanalCourse ; :aboutStructure :c ; :fromSource :r ; :relatedTooth :c .' + REPORT,  # not a tooth
+    CANAL + ' :f a :MandibularCanalCourse ; :aboutStructure :c ; :fromSource :r ; :canalToothContact "close" .' + REPORT,  # with which tooth?
+    CANAL + ' :f a :MandibularCanalCourse ; :aboutStructure :c ; :fromSource :r ; :relatedTooth :t36 ; :canalToothContact "near" .' + REPORT,
+    CANAL + ' :f a :MandibularCanalCourse ; :aboutStructure :c ; :fromSource :r ; :canalPosition "vestibular" .' + REPORT,
+    CANAL + ' :f a :MandibularCanalCourse ; :aboutStructure :c ; :fromSource :r ; :canalPosition "lingual", "central" .' + REPORT,
+    CANAL + ' :f a :MandibularCanalCourse ; :aboutStructure :c ; :fromSource :r ; :canalDepth "deep" .' + REPORT,
+    CANAL + ' :f a :MandibularCanalCourse ; :aboutStructure :c ; :fromSource :r ; :canalVariant "trifid" .' + REPORT,
+    CANAL + ' :f a :MandibularCanalCourse ; :aboutStructure :c ; :fromSource :r ; :regularCourse "yes" .' + REPORT,
+    # a mandibular condyle finding is about one condyle, a condyle is lower left or right and one per side
+    SINUS + ':f a :MandibularCondyleFinding ; :aboutStructure :s ; :fromSource :r .' + REPORT,
+    CONDYLE + ':f a :MandibularCondyleFinding ; :aboutStructure :k ; :fromSource :r ; :condyleAlteration "fracture" .' + REPORT,
+    mouth('MandibularCondyle', side('left', 'upper')),
+    mouth('MandibularCondyle', side('midline', 'lower')),
+    mouth('MandibularCondyle', jaw('lower')),
+    mouth('MandibularCondyle', side('left', 'lower'), side('left', 'lower')),
+    # attributes: their values, one each, on their classes only
+    GAP + ' :i a :Implant ; :replacesTooth :t36 ; :fromSource :r ; :treatmentQuality "underfilled" .' + REPORT,
+    GAP + ' :i a :Implant ; :replacesTooth :t36 ; :fromSource :r ; :treatmentQuality "adequate", "inadequate" .' + REPORT,
+    GAP + ' :i a :Implant ; :replacesTooth :t36 ; :fromSource :r ; :periImplantResorption "yes" .' + REPORT,
+    TOOTH + ' :c a :Crown ; :aboutStructure :t ; :fromSource :r ; :treatmentQuality "adequate" .' + REPORT,
+    TOOTH + ' :k a :Caries ; :aboutStructure :t ; :fromSource :r ; :severity "deep" .' + REPORT,
+    TOOTH + ' :k a :Caries ; :aboutStructure :t ; :fromSource :r ; :severity "mild", "severe" .' + REPORT,
+    TOOTH + ' :f a :Filling ; :aboutStructure :t ; :fromSource :r ; :severity "mild" .' + REPORT,
+    TOOTH + ' :k a :Caries ; :aboutStructure :t ; :fromSource :r ; :radiodensity "radiolucent" .' + REPORT,
+    TOOTH + ' :l a :PeriapicalLesion ; :aboutStructure :t ; :fromSource :r ; :radiodensity "dark" .' + REPORT,
+    TOOTH + ' :l a :PeriapicalLesion ; :aboutStructure :t ; :fromSource :r ; :lesionKind "abscess" .' + REPORT,
+    TOOTH + ' :l a :PeriapicalLesion ; :aboutStructure :t ; :fromSource :r ; :lesionMargins "smooth" .' + REPORT,
 ]
 # a restoration about no tooth (the mask parser's jawbone fallback): only a warning
 JAW = ':pt a :Patient ; :hasStructure :j . :j a :Jawbone ; :hasPosition [ ' + jaw('lower') + ' ] . :m a :SegmentationMask ; :filename "a.nii.gz" . '
@@ -239,6 +286,9 @@ WARNING = [
     # a filling, caries, endodontic treatment or periapical lesion where an implant stands, or on a tooth stated absent
     GAP + ' :i a :Implant ; :replacesTooth :t36 ; :fromSource :r . :k a :Caries ; :aboutStructure :t36 ; :fromSource :r .' + REPORT,
     GAP + ' :a a :ToothAbsence ; :aboutStructure :t36 ; :fromSource :r . :e a :EndodonticTreatment ; :aboutStructure :t36 ; :fromSource :r .' + REPORT,
+    # a canal related to a tooth of the other side or of the upper jaw
+    CANAL + OTHER(46, 'right', 'lower') + ' :f a :MandibularCanalCourse ; :aboutStructure :c ; :fromSource :r ; :relatedTooth :t46 .' + REPORT,
+    CANAL + OTHER(26, 'left', 'upper') + ' :f a :MandibularCanalCourse ; :aboutStructure :c ; :fromSource :r ; :relatedTooth :t26 .' + REPORT,
 ]
 # only an info: two endodontic treatments of a tooth judged differently (several canals?), and a finding about a
 # present tooth the patient's mask does not segment

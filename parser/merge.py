@@ -10,12 +10,14 @@ Findings that say the same thing are then merged into one finding with all their
 or from one report describing an object more than once (a bridge by its span, then by one of its abutments).
 In a case with report findings, an LLM (report_parser.ask, so LLM_API_KEY is needed) groups the findings
 describing the same object, and a group is merged only if its findings are of one class, hold at most one mask
-finding (each has its own geometry), are chained by shared teeth and give no tooth two roles (sits on / supports /
-replaces; a bridge given only by its span agrees with any role). The merged finding keeps the node of its mask
+finding (each has its own geometry), are chained by shared teeth, give no tooth two roles (sits on / supports /
+replaces; a bridge given only by its span agrees with any role) and judge it alike (an implant's :treatmentQuality).
+The merged finding keeps the node of its mask
 finding, and so its geometry, and gets the sources, tooth roles and quotes of all. Findings that disagree stay
 apart, each with its own source: shapes.ttl flags them for a clinician to decide (:SourcesDisagreeShape).
-Fillings, endodontic treatments, caries, periapical lesions and sinus pathologies are left as they are: no mask
-segments them, and report_parser merged them already on their tooth or sinus (report_parser.BY_KEY).
+Fillings, endodontic treatments, caries, periapical lesions, sinus pathologies and mandibular canal and condyle
+findings are left as they are: there is no mask finding to merge them with, and report_parser merged them already on
+their tooth or side (report_parser.BY_KEY).
 """
 import argparse
 import json
@@ -43,8 +45,8 @@ sentence and by one of its abutments in another), with nothing in one contradict
 only less precise (a bridge given by its span, without abutments and pontics) says the same thing as a precise one. \
 A group holds findings of one class (a bridge and its crowns, or an implant and its crown, are different objects) \
 and at most one finding of the segmentation mask. Do not group findings that disagree, e.g. a \
-crown sitting on a tooth in one and replacing it in the other, or a bridge with other abutments: they stay apart \
-and a clinician will decide. Each finding goes in at most one group; list only groups of two or more findings.
+crown sitting on a tooth in one and replacing it in the other, a bridge with other abutments, or an implant of \
+another quality: they stay apart and a clinician will decide. Each finding goes in at most one group; list only groups of two or more findings.
 
 {findings}"""
 
@@ -70,6 +72,8 @@ def describe(g):
             d[role] = sorted(int(fdi(t)) for t in g.objects(f, p) if fdi(t) is not None)
         d["jaw"] = sorted(local(t) for t in g.objects(f, TF.aboutStructure) if fdi(t) is None)
         d["on implant"] = sorted(local(i) for i in g.objects(f, TF.aboutImplant))
+        if quality := sorted(map(str, g.objects(f, TF.treatmentQuality))):
+            d["quality"] = quality
         d["quotes"] = sorted(map(str, g.objects(f, RDFS.comment)))
     return out
 
@@ -141,6 +145,7 @@ def consolidate(g, case, warn):
         loose = {"about"} if d[0]["class"] == "Bridge" else set()  # a span agrees with any role
         why = ("in another group" if used & set(members) else
                "of different classes" if len({x["class"] for x in d}) > 1 else
+               "qualities disagree" if len({q for x in d for q in x.get("quality", [])}) > 1 else
                "two from the mask" if sum(bool(set(g.objects(m, TF.fromSource)) & masks) for m in members) > 1 else
                "no tooth in common" if not linked(d) else
                "tooth roles disagree" if any(len(rs - loose) > 1 for rs in roles.values()) else None)

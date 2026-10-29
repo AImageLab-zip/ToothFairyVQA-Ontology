@@ -5,6 +5,8 @@
 //   node visualization/case_video.mjs CASE.ttl OUT.mp4 FINDING... CLICKED
 // Starts ontology_viz.py on a temporary folder holding only CASE.ttl, so the background SHACL check covers just that case.
 // The page's clock is faked once it has settled, so every frame is 1/30 s of page time however slow the capture.
+// SCALE=3 renders 3840x2160 (default 1.5: 1920x1080); BLACK=1 puts it on black instead of the viewer's navy;
+// OUTRO=3.5 then deselects the finding and zooms back out to the whole graph, ending there after 3.5 s.
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import fs from "node:fs";
@@ -17,6 +19,7 @@ import path from "node:path";
 const FPS = 30, INTRO = 1, SWAY = 5, GLIDE = 1, DWELL = 1.2, HOLD = 8, ZOOM = 1.5;
 const ELEVATION = 12, SWAY_DEG = 30;  // camera height above the occlusal plane; how far the drag turns the view each way
 const FIT = 0.7;  // camera distance, as a share of the viewer's Fit: it fits a bounding sphere, with wide margins
+const OUTRO = Number(process.env.OUTRO ?? 0);
 const [ttl, out, ...findings] = process.argv.slice(2);
 if (!findings.length) throw new Error("usage: node case_video.mjs CASE.ttl OUT.mp4 FINDING... CLICKED");
 
@@ -35,7 +38,7 @@ const browser = await chromium.launch({ executablePath: "/usr/bin/google-chrome"
   args: ["--use-angle=vulkan", "--enable-features=Vulkan", "--ignore-gpu-blocklist", "--enable-gpu"] });
 try {
   // 1280x720 page at 1.5x: a 1920x1080 video whose text stays readable on a projector
-  const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1.5 });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: Number(process.env.SCALE ?? 1.5) });
   page.on("pageerror", (e) => console.error(e));
   await page.addInitScript(() => localStorage.setItem("toothfairy-case-viewer", JSON.stringify({
     hiddenPreds: ["hasStructure", "fromSource"],  // provenance links: the details panel lists them
@@ -55,7 +58,8 @@ try {
   });
   await page.goto(`http://127.0.0.1:${port}/?case=${encodeURIComponent(path.basename(ttl, ".ttl"))}`);
   await page.addStyleTag({ content: `header, #side, .bar { display: none !important; }
-    main { grid-template-columns: minmax(0, 1fr) 360px !important; height: 100vh !important; }` });
+    main { grid-template-columns: minmax(0, 1fr) 360px !important; height: 100vh !important; }
+    ${process.env.BLACK ? ":root { --bg: #000; --panel: #000; }" : ""}` });
   await page.evaluate(() => document.body.insertAdjacentHTML("beforeend", `
     <svg id="cursor" width="24" height="24" viewBox="0 0 16 16" style="position:fixed;z-index:99;pointer-events:none;display:none">
       <path d="M1 1v12l3.4-3.1L7 15l2-.9-2.5-5.1H11z" fill="#fff" stroke="#000" stroke-width="1" stroke-linejoin="round"/></svg>
@@ -63,12 +67,13 @@ try {
   await page.waitForFunction(() => /SHACL validation(?!validating)/.test(document.getElementById("details").textContent),
     null, { timeout: 120000 });
   await page.waitForTimeout(7000);  // the force layout of the floating nodes, reheated by the SHACL results, cools in 6 s
-  const view = await page.evaluate(() => {
+  const view = await page.evaluate((black) => {
     window.__frame.visible = false;  // the image-origin arrows: a header check, not for an audience
+    if (black) window.__graph.backgroundColor("#000");
     window.__graph.zoomToFit(0, 30);  // every node shown: the teeth, and the findings floating next to them
     const t = window.__graph.controls().target, c = window.__graph.camera().position;
     return { target: { x: t.x, y: t.y, z: t.z }, distance: c.distanceTo(t) };
-  });
+  }, Boolean(process.env.BLACK));
   view.distance *= FIT;
   await page.clock.install();
 
@@ -150,6 +155,12 @@ try {
     await orbit(0, lerp(view.target, node, e), view.distance * (1 - 0.15 * e));
     if (i === 15) await page.mouse.move(0, 0);  // away from the moving graph: no stray tooltip
     await pointer(i < 15 ? { ...clicked, ring: i / 15 } : { x: null });
+    await tick();
+  }
+  if (OUTRO) await page.keyboard.press("Escape");  // the viewer's deselect: every node at full strength again
+  for (let i = 0; i < OUTRO * FPS; i++) {
+    const e = ease(Math.min(1, i / (ZOOM * FPS)));
+    await orbit(0, lerp(node, view.target, e), view.distance * (0.85 + 0.15 * e));
     await tick();
   }
   ff.stdin.end();
