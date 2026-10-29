@@ -250,7 +250,7 @@
 # shapes.ttl says where, and which values each class takes.
 :lesionKind a owl:AnnotationProperty ;
     rdfs:label "lesion kind"@en ;
-    rdfs:comment "What a lesion is, when the source names it. A periapical lesion: \"granuloma\", \"radicular cyst\", \"inflammatory cyst\" or \"cementoma\". A pathological lesion: \"residual cyst\" (left after an extraction), \"follicular cyst\" (around the crown of an unerupted tooth), \"lateral periodontal cyst\", \"inflammatory cyst\" or \"cementoma\"."@en ;
+    rdfs:comment "What a lesion is, when the source names it. A periapical lesion: \"granuloma\", \"radicular cyst\", \"inflammatory cyst\" or \"cementoma\". A pathological lesion: \"residual cyst\" (left after an extraction), \"follicular cyst\" (around the crown of an unerupted tooth), \"lateral periodontal cyst\", \"inflammatory cyst\" or \"cementoma\". A tooth development pathology: \"follicular cyst\" or \"dentigerous cyst\" (around the crown of the unerupted tooth) or \"pericoronitis\" (inflammation around the crown of a partly erupted tooth)."@en ;
     rdfs:range xsd:string .
 
 :lesionMargins a owl:AnnotationProperty ;
@@ -260,7 +260,7 @@
 
 :severity a owl:AnnotationProperty ;
     rdfs:label "severity"@en ;
-    rdfs:comment "How severe caries, a sinus pathology or a jaw atrophy is, when the source says: \"mild\" (initial, superficial, slight), \"moderate\" or \"severe\" (deep, extensive, destructive, marked)."@en ;
+    rdfs:comment "How severe caries, a sinus pathology, a jaw atrophy or the bone loss around a tooth (a tooth development pathology) is, when the source says: \"mild\" (initial, superficial, slight), \"moderate\" or \"severe\" (deep, extensive, destructive, marked)."@en ;
     rdfs:range xsd:string .
 
 :radiodensity a owl:AnnotationProperty ;
@@ -301,6 +301,43 @@
     rdfs:domain :PathologicalLesion ;
     rdfs:range xsd:string .
 
+# From the report ontology of the CBCT-Report project, where it is the catch-all type for what else a report says
+# about one tooth. Its qualifiers are one property each here.
+:ToothDevelopmentPathology a owl:Class ;
+    rdfs:subClassOf :Finding ;
+    rdfs:label "tooth development pathology"@en ;
+    rdfs:comment "What else a report says about one tooth: how it erupted and lies (impacted, partly in the bone, mesioangular), a developmental anomaly (supernumerary, deciduous, open apex), a cyst or inflammation around its crown (follicular cyst, pericoronitis), bone loss around it (periodontal disease). About exactly one :Tooth, and :relatedTooth the tooth it is impacted against (37 in \"38 impacting on the crown of 37\"). One finding per tooth, with every attribute the report gives it."@en .
+
+:eruptionStatus a owl:AnnotationProperty ;
+    rdfs:label "eruption status"@en ;
+    rdfs:comment "How far the tooth has come into the mouth: \"erupted\", \"partially erupted\" or \"impacted\" (held in the bone or against another tooth, \"included\" in the reports)."@en ;
+    rdfs:domain :ToothDevelopmentPathology ;
+    rdfs:range xsd:string .
+
+:boneInclusion a owl:AnnotationProperty ;
+    rdfs:label "bone inclusion"@en ;
+    rdfs:comment "How much of the tooth the bone covers: \"full\" (all of it, \"osteoincluded\" in the reports) or \"partial\" (\"semi-included\")."@en ;
+    rdfs:domain :ToothDevelopmentPathology ;
+    rdfs:range xsd:string .
+
+:toothOrientation a owl:AnnotationProperty ;
+    rdfs:label "tooth orientation"@en ;
+    rdfs:comment "How the tooth is tilted, when the report says. Along the arch: \"vertical\" (upright, \"normoversed\"), \"mesioangular\" (the crown tilted toward the midline), \"distoangular\" (away from it), \"horizontal\" or \"inverted\" (upside down). Across the arch: \"lingual\" (toward the tongue, \"linguoversed\") or \"buccal\" (toward the cheek, \"vestibuloversed\"). One of each when the report says both: \"mesiolinguoversed\" is \"mesioangular\" and \"lingual\"."@en ;
+    rdfs:domain :ToothDevelopmentPathology ;
+    rdfs:range xsd:string .
+
+:developmentFeature a owl:AnnotationProperty ;
+    rdfs:label "development feature"@en ;
+    rdfs:comment "A developmental anomaly of the tooth: \"supernumerary\" (an extra tooth), \"deciduous\" (a retained milk tooth), \"open apex\" (the root tip not closed yet) or \"incomplete root\" (the root not fully formed). Several when the report says several."@en ;
+    rdfs:domain :ToothDevelopmentPathology ;
+    rdfs:range xsd:string .
+
+:periodontalFeature a owl:AnnotationProperty ;
+    rdfs:label "periodontal feature"@en ;
+    rdfs:comment "Bone loss around the tooth, when the report describes it: \"horizontal bone loss\" (the bone level lowered evenly), \"vertical defect\" (an angular defect along a root, a periodontal pocket), \"furcation involvement\" (bone lost between the roots of a molar), \"circumferential resorption\" (all around the tooth), \"pericoronal resorption\" (around the crown of an impacted tooth) or \"periradicular resorption\" (around the root). Several when it says several."@en ;
+    rdfs:domain :ToothDevelopmentPathology ;
+    rdfs:range xsd:string .
+
 # From the report ontology of the CBCT-Report project (MandibularCanalCourse, MandibularCondyleFinding). Its canal
 # trajectory mixes two axes, so it is split here into :canalPosition (across the bone) and :canalDepth (vertical).
 :MandibularCanalCourse a owl:Class ;
@@ -308,10 +345,11 @@
     rdfs:label "mandibular canal course"@en ;
     rdfs:comment "Course and position of an inferior alveolar canal, the canal of the nerve to the lower teeth and lip, as a report describes it: where it runs across the mandibular body, how deep, how close to the roots of a tooth (:relatedTooth), anatomical variants. A regular course is a finding too. About exactly one :AlveolarCanal: \"mandibular canals\" is one finding per side."@en .
 
-# No rdfs:domain: used on canal courses, jaw atrophies and pathological lesions. shapes.ttl says where.
+# No rdfs:domain: used on canal courses, jaw atrophies, pathological lesions and tooth development pathologies.
+# shapes.ttl says where.
 :relatedTooth a owl:ObjectProperty ;
     rdfs:label "related tooth"@en ;
-    rdfs:comment "A tooth slot a finding is located by: the tooth whose roots a mandibular canal is described against (48 in \"canal in close relationship with the roots of 48\"), a slot of the region of a jaw atrophy, a tooth a pathological lesion lies by. Not an :aboutStructure: the finding is about the canal or the jawbone, the tooth is only its landmark, present or not."@en ;
+    rdfs:comment "A tooth slot a finding is located by: the tooth whose roots a mandibular canal is described against (48 in \"canal in close relationship with the roots of 48\"), a slot of the region of a jaw atrophy, a tooth a pathological lesion lies by, the tooth an impacted tooth presses on. Not an :aboutStructure: the finding is about the canal, the jawbone or the impacted tooth, the related tooth is only its landmark, present or not."@en ;
     rdfs:range :Tooth .
 
 :regularCourse a owl:AnnotationProperty ;

@@ -170,7 +170,7 @@ const CASE_KINDS = ['Tooth', 'Crown', 'Bridge', 'Implant', 'Pulp', 'Jawbone', 'A
                     'ToothAbsence', 'PostAndCore', 'RemovableProsthesis', 'OrthodonticAppliance', 'TextReport',
                     'Caries', 'Filling', 'PeriapicalLesion', 'EndodonticTreatment', 'SinusPathology',
                     'HealingAbutment', 'MandibularCanalCourse', 'MandibularCondyleFinding', 'MandibularCondyle',
-                    'RootResidue', 'PostExtractionSocket', 'JawAtrophy', 'PathologicalLesion'];
+                    'RootResidue', 'PostExtractionSocket', 'JawAtrophy', 'PathologicalLesion', 'ToothDevelopmentPathology'];
 const colorMaps = { 'case:kind': new Map(CASE_KINDS.map((k, i) => [k, PALETTE[i % PALETTE.length]])) };
 function colorFor(key, v) {
   if (key === 'validation') return SEVERITY[v] ?? GRAY;
@@ -511,7 +511,8 @@ const REL = { aboutStructure: 'on', supportTooth: 'supports', replacesTooth: 're
 const ABBR = { Crown: 'Cr', Bridge: 'Br', Implant: 'Im', SegmentedStructure: 'Seg', ToothAbsence: 'Ab', PostAndCore: 'PC',
                RemovableProsthesis: 'RP', OrthodonticAppliance: 'Or', Filling: 'Fi', EndodonticTreatment: 'En', Caries: 'Ca',
                PeriapicalLesion: 'PL', SinusPathology: 'Si', HealingAbutment: 'HA', MandibularCanalCourse: 'MC',
-               RootResidue: 'RR', PostExtractionSocket: 'So', JawAtrophy: 'JA', PathologicalLesion: 'Le' };
+               RootResidue: 'RR', PostExtractionSocket: 'So', JawAtrophy: 'JA', PathologicalLesion: 'Le',
+               ToothDevelopmentPathology: 'TD' };
 function teethText(n) {  // "on 27", "supports 25, 27 · replaces 26"; a tooth's own FDI number
   if (!n.finding) return n.fdi.join(', ');
   const m = new Map();

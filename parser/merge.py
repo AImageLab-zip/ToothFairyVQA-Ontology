@@ -16,9 +16,9 @@ The merged finding keeps the node of its mask
 finding, and so its geometry, and gets the sources, tooth roles and quotes of all. Findings that disagree stay
 apart, each with its own source: shapes.ttl flags them for a clinician to decide (:SourcesDisagreeShape).
 Fillings, endodontic treatments, caries, periapical lesions, sinus pathologies, mandibular canal and condyle
-findings, root residues, post-extraction sockets, jaw atrophies and pathological lesions are left as they are: there
-is no mask finding to merge them with, and report_parser merged them already on their tooth, side or jaw
-(report_parser.BY_KEY).
+findings, root residues, post-extraction sockets, jaw atrophies, pathological lesions and tooth development
+pathologies are left as they are: there is no mask finding to merge them with, and report_parser merged them already
+on their tooth, side or jaw (report_parser.BY_KEY).
 """
 import argparse
 import json

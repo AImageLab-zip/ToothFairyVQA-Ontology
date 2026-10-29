@@ -219,13 +219,13 @@
     ] .
 
 :OneToothShape a sh:NodeShape ;
-    sh:targetClass :ToothAbsence , :Filling , :EndodonticTreatment , :Caries , :PeriapicalLesion , :RootResidue ;
+    sh:targetClass :ToothAbsence , :Filling , :EndodonticTreatment , :Caries , :PeriapicalLesion , :RootResidue , :ToothDevelopmentPathology ;
     sh:property [
         sh:path :aboutStructure ;
         sh:minCount 1 ;
         sh:maxCount 1 ;
         sh:class :Tooth ;
-        sh:message "aboutStructure: a tooth absence (a post-extraction socket too), filling, endodontic treatment, caries, periapical lesion or root residue is about exactly one tooth." ;
+        sh:message "aboutStructure: a tooth absence (a post-extraction socket too), filling, endodontic treatment, caries, periapical lesion, root residue or tooth development pathology is about exactly one tooth." ;
     ] .
 
 :EndodonticTreatmentShape a sh:NodeShape ;
@@ -260,8 +260,8 @@
 
 :SeverityShape a sh:NodeShape ;
     sh:targetSubjectsOf :severity ;
-    sh:or ( [ sh:class :Caries ] [ sh:class :SinusPathology ] [ sh:class :JawAtrophy ] ) ;
-    sh:message "severity: only caries, a sinus pathology or a jaw atrophy has a severity." ;
+    sh:or ( [ sh:class :Caries ] [ sh:class :SinusPathology ] [ sh:class :JawAtrophy ] [ sh:class :ToothDevelopmentPathology ] ) ;
+    sh:message "severity: only caries, a sinus pathology, a jaw atrophy or a tooth development pathology has a severity." ;
     sh:property [
         sh:path :severity ;
         sh:maxCount 1 ;
@@ -280,11 +280,12 @@
         sh:message "radiodensity: at most one of \"radiolucent\", \"radiopaque\" or \"mixed\"." ;
     ] .
 
-# Which kinds each lesion class takes: :PeriapicalLesionShape and :PathologicalLesionShape.
+# Which kinds each class takes: :PeriapicalLesionShape, :PathologicalLesionShape and :ToothDevelopmentPathologyShape,
+# which also rules out margins.
 :LesionShape a sh:NodeShape ;
     sh:targetSubjectsOf :lesionKind , :lesionMargins ;
-    sh:or ( [ sh:class :PeriapicalLesion ] [ sh:class :PathologicalLesion ] ) ;
-    sh:message "lesionKind, lesionMargins: only a periapical or pathological lesion has a lesion kind or margins." ;
+    sh:or ( [ sh:class :PeriapicalLesion ] [ sh:class :PathologicalLesion ] [ sh:class :ToothDevelopmentPathology ] ) ;
+    sh:message "lesionKind, lesionMargins: only a periapical or pathological lesion has a lesion kind or margins, and a tooth development pathology a lesion kind." ;
     sh:property [
         sh:path :lesionKind ;
         sh:maxCount 1 ;
@@ -298,8 +299,8 @@
 
 :RelatedToothShape a sh:NodeShape ;
     sh:targetSubjectsOf :relatedTooth ;
-    sh:or ( [ sh:class :MandibularCanalCourse ] [ sh:class :JawAtrophy ] [ sh:class :PathologicalLesion ] ) ;
-    sh:message "relatedTooth: only a mandibular canal course, a jaw atrophy or a pathological lesion has related teeth." ;
+    sh:or ( [ sh:class :MandibularCanalCourse ] [ sh:class :JawAtrophy ] [ sh:class :PathologicalLesion ] [ sh:class :ToothDevelopmentPathology ] ) ;
+    sh:message "relatedTooth: only a mandibular canal course, a jaw atrophy, a pathological lesion or a tooth development pathology has related teeth." ;
     sh:property [
         sh:path :relatedTooth ;
         sh:class :Tooth ;
@@ -351,6 +352,41 @@
         sh:minInclusive 1 ;
         sh:maxInclusive 6 ;
         sh:message "cawoodHowellClass: at most one integer from 1 to 6 (class I to VI)." ;
+    ] .
+
+# A catch-all, checked for form only: no rule compares it with the mask or with other findings.
+:ToothDevelopmentPathologyShape a sh:NodeShape ;
+    sh:targetClass :ToothDevelopmentPathology ;
+    sh:property [
+        sh:path :eruptionStatus ;
+        sh:maxCount 1 ;
+        sh:in ( "erupted" "partially erupted" "impacted" ) ;
+        sh:message "eruptionStatus: at most one of \"erupted\", \"partially erupted\" or \"impacted\"." ;
+    ] , [
+        sh:path :boneInclusion ;
+        sh:maxCount 1 ;
+        sh:in ( "full" "partial" ) ;
+        sh:message "boneInclusion: at most one of \"full\" or \"partial\"." ;
+    ] , [
+        sh:path :toothOrientation ;
+        sh:in ( "vertical" "mesioangular" "distoangular" "horizontal" "inverted" "lingual" "buccal" ) ;
+        sh:message "toothOrientation: \"vertical\", \"mesioangular\", \"distoangular\", \"horizontal\", \"inverted\", \"lingual\" or \"buccal\"." ;
+    ] , [
+        sh:path :developmentFeature ;
+        sh:in ( "supernumerary" "deciduous" "open apex" "incomplete root" ) ;
+        sh:message "developmentFeature: \"supernumerary\", \"deciduous\", \"open apex\" or \"incomplete root\"." ;
+    ] , [
+        sh:path :periodontalFeature ;
+        sh:in ( "horizontal bone loss" "vertical defect" "furcation involvement" "circumferential resorption" "pericoronal resorption" "periradicular resorption" ) ;
+        sh:message "periodontalFeature: \"horizontal bone loss\", \"vertical defect\", \"furcation involvement\", \"circumferential resorption\", \"pericoronal resorption\" or \"periradicular resorption\"." ;
+    ] , [
+        sh:path :lesionKind ;
+        sh:in ( "follicular cyst" "dentigerous cyst" "pericoronitis" ) ;
+        sh:message "lesionKind: a tooth development pathology is a \"follicular cyst\", \"dentigerous cyst\" or \"pericoronitis\"." ;
+    ] , [
+        sh:path :lesionMargins ;
+        sh:maxCount 0 ;
+        sh:message "lesionMargins: a tooth development pathology has no lesion margins." ;
     ] .
 
 :SinusPathologyShape a sh:NodeShape ;

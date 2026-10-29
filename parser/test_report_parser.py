@@ -347,6 +347,35 @@ def test_jaw_findings():
     assert validate(g, shacl_graph=SHAPES, ont_graph=ONTOLOGY, inference="rdfs")[0]
 
 
+def test_development():
+    """A tooth development pathology is one per tooth; the teeth it is impacted against ("supports") are related
+    teeth, of its quadrant. Its attributes merge as any finding's, several orientations and bone losses each."""
+    text = ("Teeth 38 and 48 in semi-osseous inclusion, mesiolinguoverted, impacting on the crowns of 37 and 47. "
+            "Furcation involvement of 46. Severe periodontal pocket of 46. Diffuse periodontal disease.")
+    g = to_graph("X001", [("X001/reports_en/a.txt", text)], [
+        finding("ToothDevelopmentPathology", about=[38, 48], supports=[37, 47], jaw="lower",
+                attributes=["impacted", "partial bony inclusion", "full bony inclusion", "mesioangular", "lingual", "granuloma"],
+                quotes=["Teeth 38 and 48 in semi-osseous inclusion, mesiolinguoverted, impacting on the crowns of 37 and 47"]),
+        finding("ToothDevelopmentPathology", about=[46], attributes=["furcation involvement"], quotes=["Furcation involvement of 46"]),
+        finding("ToothDevelopmentPathology", about=[46], attributes=["vertical defect", "severe"], quotes=["Severe periodontal pocket of 46"]),
+        finding("ToothDevelopmentPathology", supports=[37], quotes=["Furcation involvement of 46"]),  # no tooth of its own: dropped
+        finding("ToothDevelopmentPathology", about=[16, 26], quotes=["Diffuse periodontal disease"])],  # teeth not named: dropped
+        lambda msg: None)
+    local = lambda o: str(o).split("#")[1]
+    values = lambda node, p: sorted(o.toPython() for o in g.objects(node, p))
+    found = {local(g.value(f, TF.aboutStructure)): f for f in g.subjects(RDF.type, TF.ToothDevelopmentPathology)}
+    assert found.keys() == {"tooth38", "tooth48", "tooth46"}
+    assert [local(o) for o in g.objects(found["tooth38"], TF.relatedTooth)] == ["tooth37"]
+    assert [local(o) for o in g.objects(found["tooth48"], TF.relatedTooth)] == ["tooth47"]
+    assert [values(found["tooth38"], p) for p in (TF.eruptionStatus, TF.boneInclusion, TF.toothOrientation, TF.lesionKind)] == [
+        ["impacted"], ["partial"], ["lingual", "mesioangular"], []]
+    assert values(found["tooth46"], TF.periodontalFeature) == ["furcation involvement", "vertical defect"]
+    assert values(found["tooth46"], TF.severity) == ["severe"] and len(values(found["tooth46"], RDFS.comment)) == 2
+    assert not list(g.subjects(TF.probable, None)) and merge.describe(g) == {}
+    assert validate(g, shacl_graph=SHAPES, ont_graph=ONTOLOGY, inference="rdfs")[0]
+    assert all(report_parser.FREE_WORDS.search(p) for p in ("Impacted tooth 38.", "Mesioverted tooth 48.", "Pericoronitis of 38."))
+
+
 def test_free():
     """--free asks only about the phrases that may name a BY_KEY finding, and keeps only those."""
     sentence = "Crown on 26, endodontic treatment of 26."
@@ -389,6 +418,7 @@ def test_retry():
 if __name__ == "__main__":
     test_retry()
     test_jaw_findings()
+    test_development()
     test_free()
     test_attributes()
     test_by_key()

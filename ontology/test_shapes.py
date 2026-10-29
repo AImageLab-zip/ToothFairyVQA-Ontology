@@ -142,6 +142,13 @@ VALID = [
     JAW + REPORT + ' :x a :JawAtrophy ; :aboutStructure :j ; :fromSource :r ; :severity "severe" ; :atrophyDimension "vertical", "horizontal" ; :cawoodHowellClass 5 .',
     JAW + GAP + REPORT + ' :x a :JawAtrophy ; :aboutStructure :j ; :fromSource :r ; :relatedTooth :t35, :t36, :t37 .',
     JAW + GAP + REPORT + ' :x a :PathologicalLesion ; :aboutStructure :j ; :fromSource :r ; :relatedTooth :t37 ; :lesionKind "residual cyst" ; :radiodensity "radiolucent" ; :lesionMargins "regular" ; :lesionMorphology "cystic", "cortical erosion" .',
+    # a tooth development pathology: every attribute, impacted against another tooth
+    TOOTH + REPORT + ' :x a :ToothDevelopmentPathology ; :aboutStructure :t ; :fromSource :r ; :eruptionStatus "impacted" ; :boneInclusion "partial" ; :toothOrientation "mesioangular", "lingual" ; :developmentFeature "open apex" ; :lesionKind "pericoronitis" ; :periodontalFeature "vertical defect", "pericoronal resorption" ; :severity "moderate" .',
+    GAP + REPORT + ' :x a :ToothDevelopmentPathology ; :aboutStructure :t37 ; :fromSource :r ; :relatedTooth :t36 ; :eruptionStatus "impacted" .',
+    # a catch-all raises no warning: not on a segmented tooth, a tooth stated absent or a slot an implant replaces
+    SEG + REPORT + ' :x a :ToothDevelopmentPathology ; :aboutStructure :t ; :fromSource :r ; :eruptionStatus "impacted" .',
+    GAP + REPORT + ' :a a :ToothAbsence ; :aboutStructure :t36 ; :fromSource :r . :x a :ToothDevelopmentPathology ; :aboutStructure :t36 ; :fromSource :r ; :periodontalFeature "horizontal bone loss" .',
+    GAP + REPORT + ' :i a :Implant ; :replacesTooth :t36 ; :fromSource :r . :x a :ToothDevelopmentPathology ; :aboutStructure :t36 ; :fromSource :r ; :developmentFeature "deciduous" .',
 ]
 INVALID = [
     ':m a :Metadata ; :spacing "0.3, 0.3, 0.3" .',          # commas
@@ -289,6 +296,16 @@ INVALID = [
     JAW + REPORT + ' :x a :PathologicalLesion ; :aboutStructure :j ; :fromSource :r ; :lesionKind "granuloma" .',
     JAW + REPORT + ' :x a :PathologicalLesion ; :aboutStructure :j ; :fromSource :r ; :lesionKind "residual cyst", "cementoma" .',
     JAW + REPORT + ' :x a :PathologicalLesion ; :aboutStructure :j ; :fromSource :r ; :lesionMorphology "lytic" .',
+    TOOTH + REPORT + ' :x a :ToothDevelopmentPathology ; :aboutStructure :t ; :fromSource :r ; :eruptionStatus "included" .',
+    TOOTH + REPORT + ' :x a :ToothDevelopmentPathology ; :aboutStructure :t ; :fromSource :r ; :eruptionStatus "impacted", "erupted" .',
+    TOOTH + REPORT + ' :x a :ToothDevelopmentPathology ; :aboutStructure :t ; :fromSource :r ; :boneInclusion "semi" .',
+    TOOTH + REPORT + ' :x a :ToothDevelopmentPathology ; :aboutStructure :t ; :fromSource :r ; :toothOrientation "mesioversed" .',
+    TOOTH + REPORT + ' :x a :ToothDevelopmentPathology ; :aboutStructure :t ; :fromSource :r ; :developmentFeature "ectopic" .',
+    TOOTH + REPORT + ' :x a :ToothDevelopmentPathology ; :aboutStructure :t ; :fromSource :r ; :periodontalFeature "pocket" .',
+    TOOTH + REPORT + ' :x a :ToothDevelopmentPathology ; :aboutStructure :t ; :fromSource :r ; :lesionKind "granuloma" .',
+    TOOTH + REPORT + ' :x a :ToothDevelopmentPathology ; :aboutStructure :t ; :fromSource :r ; :lesionKind "follicular cyst" ; :lesionMargins "regular" .',
+    GAP + REPORT + ' :x a :ToothDevelopmentPathology ; :aboutStructure :t37, :t36 ; :fromSource :r .',  # the second tooth: :relatedTooth
+    JAW + REPORT + ' :x a :ToothDevelopmentPathology ; :aboutStructure :j ; :fromSource :r .',
 ]
 # a restoration about no tooth (the mask parser's jawbone fallback): only a warning
 WARNING = [
@@ -345,6 +362,8 @@ INFO = [
     # an atrophy whose region holds only segmented teeth; a jaw lesion by a tooth another source gives a periapical lesion
     MASKED + segs(35, 37) + JAW + REPORT + ' :x a :JawAtrophy ; :aboutStructure :j ; :fromSource :r ; :relatedTooth :t35, :t37 .',
     GAP + JAW + REPORT + ' :x a :PathologicalLesion ; :aboutStructure :j ; :fromSource :r ; :relatedTooth :t37 . :l a :PeriapicalLesion ; :aboutStructure :t37 ; :fromSource :r2 .' + ' :r2 a :TextReport ; :filename "b.txt" .',
+    # the info every finding gets on a tooth the mask does not segment, a tooth development pathology too
+    MASKED + segs(35, 37) + REPORT + ' :x a :ToothDevelopmentPathology ; :aboutStructure :t36 ; :fromSource :r ; :eruptionStatus "impacted" .',
 ]
 
 
