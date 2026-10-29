@@ -1,0 +1,779 @@
+# Generated from catalog.xlsx by catalog_to_yaml.py: edit the workbook, not this file.
+schemas:
+- id: S1.1
+  family: F1
+  operation: verify
+  tier: T1
+  hops: 1
+  parameters: fdi; polarity in {present, missing}
+  frame: Is tooth {fdi} {polarity}?
+  program: select(Tooth) filter(fdi) status exist
+  answer_type: bool
+  policy: explicit
+  data: mask (yes only), mask+report
+  notes: yes/no from SegmentedStructure vs ToothAbsence; unknown slots skipped; a slot with both is flagged by SHACL (D4).
+  status: approved
+- id: S1.2
+  family: F1
+  operation: query
+  tier: T1
+  hops: 1
+  parameters: region; polarity
+  frame: Which teeth are {polarity} in the {region}?
+  program: select(Tooth) filter(region) status filter(polarity) query(fdi)
+  answer_type: fdi_set
+  policy: explicit
+  data: mask+report
+  notes: Only for a charted region (vqa:charted). Without it the list may miss teeth.
+  status: approved
+- id: S1.3
+  family: F1
+  operation: count
+  tier: T1
+  hops: 1
+  parameters: region; polarity
+  frame: How many teeth are {polarity} in the {region}?
+  program: select(Tooth) filter(region) status filter(polarity) count
+  answer_type: count
+  policy: explicit
+  data: mask+report
+  notes: Charted region only.
+  status: approved
+- id: S1.4
+  family: F1
+  operation: logical
+  tier: T4
+  hops: 2
+  parameters: fdi1, fdi2; op in Logical
+  frame: '{op_frame(fdi1 present, fdi2 present)}'
+  program: op(status(fdi1)=present, status(fdi2)=present)
+  answer_type: bool
+  policy: explicit
+  data: mask, mask+report
+  notes: 'Kleene logic: e.g. OR is yes when one is present even if the other is unknown. Pairs from the same region.'
+  status: approved
+- id: S1.5
+  family: F1
+  operation: compare
+  tier: T4
+  hops: 2
+  parameters: region1, region2; polarity
+  frame: Are more teeth {polarity} in the {region1} or in the {region2}?
+  program: compare(count(S1.3, region1), count(S1.3, region2))
+  answer_type: choice
+  policy: explicit
+  data: mask+report
+  notes: Answer region1 / region2 / same. Both regions charted.
+  status: approved
+- id: S1.6
+  family: F1
+  operation: verify
+  tier: T1
+  hops: 1
+  parameters: jaw
+  frame: Is the {jaw} jaw edentulous?
+  program: select(Tooth) filter(jaw) status all(absent)
+  answer_type: bool
+  policy: explicit
+  data: mask (no only), mask+report
+  notes: '''no'' is determined by one segmented tooth; ''yes'' needs every slot absent. Today 892 no, 0 yes: complete edentulism
+    is read as probable absences (unknown, S2-1).'
+  status: approved
+- id: S2.1
+  family: F2
+  operation: count
+  tier: T4
+  hops: 2
+  parameters: region; toothType
+  frame: How many {toothType}s are present in the {region}?
+  program: select(Tooth) filter(region, toothType) status filter(present) count
+  answer_type: count
+  policy: explicit
+  data: mask+report
+  notes: Charted for those slots only.
+  status: approved
+- id: S2.2
+  family: F2
+  operation: verify
+  tier: T1
+  hops: 1
+  parameters: region; toothType
+  frame: Are there any {toothType}s in the {region}?
+  program: select(Tooth) filter(region, toothType) status exist(present)
+  answer_type: bool
+  policy: explicit
+  data: mask (yes only), mask+report
+  notes: Third molars are the useful case.
+  status: approved
+- id: S2.3
+  family: F2
+  operation: identify
+  tier: T2
+  hops: 1
+  parameters: box of a present tooth
+  frame: What type of tooth is in the box?
+  program: box -> node -> query(toothType)
+  answer_type: class
+  policy: positive
+  data: mask
+  notes: The box is the tooth's segment bbox.
+  status: approved
+- id: S3.1
+  family: F3
+  operation: locate
+  tier: T2
+  hops: 1
+  parameters: fdi
+  frame: Locate the pulp of tooth {fdi}.
+  program: select(Pulp) filter(fdi) unique box
+  answer_type: box
+  policy: positive
+  data: mask
+  status: approved
+- id: S3.2
+  family: F3
+  operation: identify
+  tier: T2
+  hops: 1
+  parameters: box of a pulp
+  frame: Which tooth does the pulp in the box belong to?
+  program: box -> node -> relate(hasPosition) query(fdi)
+  answer_type: fdi
+  policy: positive
+  data: mask
+  status: approved
+- id: S3.3
+  family: F3
+  operation: compare
+  tier: T3
+  hops: 2
+  parameters: fdi1, fdi2
+  frame: Which tooth has the larger pulp relative to its size, {fdi1} or {fdi2}?
+  program: compare(vqa:pulpToothRatio(fdi1), vqa:pulpToothRatio(fdi2), margin)
+  answer_type: choice
+  policy: positive
+  data: mask
+  notes: 'Pulp-to-tooth volume ratio is an age marker in CBCT studies. Only with a clear margin. Optional. Step 3: contralateral
+    pairs only (opposing teeth differ by anatomy).'
+  status: approved
+- id: S4.1
+  family: F4
+  operation: locate
+  tier: T2
+  hops: 1
+  parameters: structClass; side
+  frame: Locate the {side} {structClass}.
+  program: select(structClass) filter(side) unique box
+  answer_type: box
+  policy: positive
+  data: mask
+  notes: I think lingual canal have not a side, because it is in the center.
+  status: approved
+- id: S4.2
+  family: F4
+  operation: identify
+  tier: T2
+  hops: 1
+  parameters: box of a structure
+  frame: Which anatomical structure is in the box?
+  program: box -> node -> query(class, side)
+  answer_type: class
+  policy: positive
+  data: mask
+  notes: 'Vocabulary: structClass x side.'
+  status: approved
+- id: S4.3
+  family: F4
+  operation: compare
+  tier: T3
+  hops: 2
+  parameters: pairClass
+  frame: Which is larger, the left or the right {pairClass}?
+  program: compare(volume(left), volume(right), margin)
+  answer_type: choice
+  policy: positive
+  data: mask
+  notes: Sinuses only in 54 cases.
+  status: approved
+- id: S5.1
+  family: F5
+  operation: verify
+  tier: T1
+  hops: 1
+  parameters: findingClass; region
+  frame: Is there any {findingClass} in the {region}?
+  program: select(findingClass) filter(region) exist
+  answer_type: bool
+  policy: closed-world
+  data: mask, mask+report
+  notes: '''no'' only if (source, findingClass, region) is complete in D2; otherwise yes-only. Step 3: ''no'' needs D2 (source
+    complete for the class, region charted, jawbone segmented, no disagreeing finding). 2026-10-27: closed world = mask +
+    reports together, for crown, bridge, implant, where SHACL warns about nothing (D2).'
+  status: approved
+- id: S5.2
+  family: F5
+  operation: query
+  tier: T1
+  hops: 1
+  parameters: fdi
+  frame: 'Which fixed restoration is at tooth {fdi}: a crown, a bridge or an implant?'
+  program: select(Crown|Bridge|Implant) filter(at=fdi) unique query(class)
+  answer_type: choice
+  policy: closed-world
+  data: mask+report
+  notes: 'CHANGED 2026-10-27 (was: ''What kind of {level} is at tooth {fdi}?''): the reports now add fillings and endodontic
+    treatments, so a tooth often has several restorations and ''the restoration at tooth X'' is ambiguous, or unique only
+    because a report-only finding is missing. Asked over the classes both sources annotate, where the quadrant is closed-world
+    (D2), so ''the one at tooth X'' is really one.'
+  status: approved
+- id: S5.3
+  family: F5
+  operation: choose
+  tier: T1
+  hops: 1
+  parameters: fdi; distractor among crown, bridge, implant
+  frame: Is the fixed restoration at tooth {fdi} a {cls1} or a {cls2}?
+  program: S5.2 + distractor
+  answer_type: choice
+  policy: contrastive
+  data: mask+report
+  notes: 'CHANGED 2026-10-27: as S5.2 (was any restoration, any sibling class).'
+  status: approved
+- id: S5.4
+  family: F5
+  operation: verify
+  tier: T1
+  hops: 1
+  parameters: fdi; role; cls in {crown, bridge, implant}  |  box of a mask restoration; cls
+  frame: Is the fixed restoration that {role} tooth {fdi} a {cls}? | Is the restoration in the box a {cls}?
+  program: select(Crown|Bridge|Implant) filter(role=fdi) unique query(class) == cls  |  select(Restoration) filter(box) query(class)
+    == cls
+  answer_type: bool
+  policy: exclusive
+  data: mask+report
+  notes: 'CHANGED 2026-10-27: as S5.2 for the tooth form (closed-world quadrant); a box form added, which names one object
+    whatever the reports say. Exclusive: yes for its class, no for another.'
+  status: approved
+- id: S6.1
+  family: F6
+  operation: query
+  tier: T2
+  hops: 2
+  parameters: findingClass; region; role
+  frame: Which tooth does the {findingClass} in the {region} {role}?
+  program: select(findingClass) filter(region) unique relate(role) query(fdi)
+  answer_type: fdi_set
+  policy: positive
+  data: mask, mask+report
+  notes: 'The description must pick one finding (unique). Step 3: the finding is named by its box (mask findings), or ''in
+    the region'' only where D2 makes it unique: naming it by a tooth would give the answer away.'
+  status: approved
+- id: S6.2
+  family: F6
+  operation: query
+  tier: T2
+  hops: 2
+  parameters: findingClass; regionKind
+  frame: In which {regionKind} is the {findingClass}?
+  program: select(findingClass) unique relate(aboutStructure) query(regionKind)
+  answer_type: choice
+  policy: positive
+  data: mask, mask+report
+  notes: 'regionKind: jaw, quadrant, side. Step 3: named by its box, or ''the <class>'' when it is the only one and the mouth
+    is complete (D2): a tooth number would give the answer away.'
+  status: approved
+- id: S6.3
+  family: F6
+  operation: query
+  tier: T2
+  hops: 2
+  parameters: findingClass; region
+  frame: Which teeth have a {findingClass} in the {region}?
+  program: select(findingClass) filter(region) relate(aboutStructure) query(fdi)
+  answer_type: fdi_set
+  policy: closed-world
+  data: mask, mask+report
+  notes: 'A full list needs D2 completeness. 2026-10-27: closed world = mask + reports together, for crown, bridge, implant,
+    where SHACL warns about nothing (D2).'
+  status: approved
+- id: S6.4
+  family: F6
+  operation: verify
+  tier: T2
+  hops: 2
+  parameters: findingClass; fdi or description; quadrant
+  frame: Is the {findingClass} {description} in the {quadrant}?
+  program: select(findingClass) unique relate(aboutStructure) query(quadrant) == quadrant
+  answer_type: bool
+  policy: exclusive
+  data: mask, mask+report
+  notes: 'A finding about teeth of one quadrant: yes for it, no for the other three. ~1.8k yes + 5.4k no before balancing.
+    Step 3: named by its box (not by a tooth: ''the crown on 35'' tells the quadrant). Without D2, mask findings only.'
+  status: approved
+- id: S7.1
+  family: F7
+  operation: count
+  tier: T1
+  hops: 1
+  parameters: findingClass; region
+  frame: How many {findingClass}s are in the {region}?
+  program: select(findingClass) filter(region) count
+  answer_type: count
+  policy: closed-world
+  data: mask, mask+report
+  notes: 'Crown counts depend on how the parser splits fused crowns (decision). 2026-10-27: closed world = mask + reports
+    together, for crown, bridge, implant, where SHACL warns about nothing (D2).'
+  status: approved
+- id: S8.1
+  family: F8
+  operation: query
+  tier: T2
+  hops: 2
+  parameters: region
+  frame: Which teeth support the bridge in the {region}?
+  program: select(Bridge) filter(region) unique relate(supportTooth) query(fdi)
+  answer_type: fdi_set
+  policy: positive
+  data: mask, mask+report
+  notes: 'A finding''s own roles are complete for that finding. Step 3: the bridge is named by a pontic (''the bridge replacing
+    tooth 36''); ''in the region'' needs D2.'
+  status: approved
+- id: S8.2
+  family: F8
+  operation: count
+  tier: T2
+  hops: 2
+  parameters: region
+  frame: How many teeth does the bridge in the {region} replace?
+  program: select(Bridge) filter(region) unique relate(replacesTooth) count
+  answer_type: count
+  policy: positive
+  data: mask, mask+report
+  notes: 'Pontics. Step 3: named by an abutment.'
+  status: approved
+- id: S8.3
+  family: F8
+  operation: verify
+  tier: T5
+  hops: 2
+  parameters: region
+  frame: Is the bridge in the {region} a cantilever bridge?
+  program: select(Bridge) filter(region) unique query(vqa:cantilever)
+  answer_type: bool
+  policy: positive
+  data: mask, mask+report
+  notes: 'Derived: all pontics on one side of all abutments. Step 3: named by an abutment.'
+  status: approved
+- id: S8.4
+  family: F8
+  operation: choose
+  tier: T4
+  hops: 2
+  parameters: fdi
+  frame: Is the crown at {fdi} supported by an implant or by a natural tooth?
+  program: 'select(Crown) filter(fdi) unique (relate(aboutImplant) ? implant : natural)'
+  answer_type: choice
+  policy: contrastive
+  data: mask, mask+report
+  notes: 'Both options are explicit: aboutImplant vs aboutStructure a Tooth.'
+  status: approved
+- id: S8.4b
+  family: F8
+  operation: verify
+  tier: T4
+  hops: 2
+  parameters: fdi
+  frame: Is the crown at tooth {fdi} supported by an implant?
+  program: select(Crown) filter(fdi) unique exist(relate(aboutImplant))
+  answer_type: bool
+  policy: exclusive
+  data: mask, mask+report
+  notes: no when the crown is on a present natural tooth. ~195 yes + 605 no.
+  status: approved
+- id: S8.5
+  family: F8
+  operation: verify
+  tier: T4
+  hops: 2
+  parameters: fdi
+  frame: Does the implant replacing {fdi} carry a crown?
+  program: select(Implant) relate(replacesTooth) filter(fdi) unique exist(relate(aboutImplant^-1))
+  answer_type: bool
+  policy: closed-world
+  data: mask, mask+report
+  notes: '''no'' needs the mask complete for crowns (D2). 2026-10-27: closed world = mask + reports together, for crown, bridge,
+    implant, where SHACL warns about nothing (D2).'
+  status: approved
+- id: S8.6
+  family: F8
+  operation: query
+  tier: T4
+  hops: 3
+  parameters: region
+  frame: Which missing teeth in the {region} have been replaced by an implant or a bridge, and by what?
+  program: select(Tooth) filter(region) status filter(absent) relate(replacesTooth^-1) filter(class in Crown|Bridge|Implant)
+    query(fdi, class)
+  answer_type: fdi_set
+  policy: closed-world
+  data: mask+report
+  notes: 'CHANGED 2026-10-27: implants, bridges and crowns on implants only: a list needs the closed world of mask + reports
+    (D2), which holds for them; a removable prosthesis comes from the reports alone, which are closed for presence but not
+    for lists. Charted region with no warning.'
+  status: approved
+- id: S8.7
+  family: F8
+  operation: query
+  tier: T4
+  hops: 3
+  parameters: region
+  frame: Which missing teeth in the {region} have not been replaced by an implant or a bridge?
+  program: select(Tooth) filter(region) status filter(absent) diff(relate(replacesTooth^-1) filter(class in Crown|Bridge|Implant))
+    query(fdi)
+  answer_type: fdi_set
+  policy: closed-world
+  data: mask+report
+  notes: 'CHANGED 2026-10-27: as S8.6 (fixed replacements only).'
+  status: approved
+- id: S9.1
+  family: F9
+  operation: verify
+  tier: T4
+  hops: 2
+  parameters: fdi; relation in Arch relations
+  frame: Is the {relation} of tooth {fdi} present?
+  program: select(Tooth) filter(fdi) relate(relation) status exist(present)
+  answer_type: bool
+  policy: explicit
+  data: mask (yes only), mask+report
+  status: approved
+- id: S9.2
+  family: F9
+  operation: query
+  tier: T4
+  hops: 2
+  parameters: region
+  frame: Between which teeth is there an edentulous span in the {region}?
+  program: select(vqa:EdentulousSpan) filter(region) query(bounds)
+  answer_type: fdi_set
+  policy: explicit
+  data: mask+report
+  notes: Span bounded by present teeth or the arch end; charted region.
+  status: approved
+- id: S9.3
+  family: F9
+  operation: verify
+  tier: T5
+  hops: 3
+  parameters: jaw; side
+  frame: Is there a free-end saddle on the {side} side of the {jaw} jaw?
+  program: spans filter(jaw, side) exist(span reaching the arch end)
+  answer_type: bool
+  policy: explicit
+  data: mask+report
+  notes: 'Domain rule; review with a dentist. Step 3: third molars left out; the end of the arch is tooth 7 of the quadrant.
+    To confirm with a dentist.'
+  status: approved
+- id: S10.1
+  family: F10
+  operation: compare
+  tier: T3
+  hops: 2
+  parameters: node pair of one class
+  frame: Which is larger, {A} or {B}?
+  program: compare(volume(A), volume(B), margin)
+  answer_type: choice
+  policy: positive
+  data: mask
+  notes: 'Margin e.g. 15%. Step 3: contralateral teeth and pairs of mask implants; margin provisional (15%).'
+  status: approved
+- id: S10.2
+  family: F10
+  operation: verify
+  tier: T3
+  hops: 2
+  parameters: node pair; spatial relation
+  frame: Is {A} {spatialRel} {B}?
+  program: compare(vqa:centroidRAS(A), vqa:centroidRAS(B), axis, margin)
+  answer_type: bool
+  policy: positive
+  data: mask
+  notes: 'above/below, left/right (patient), anterior/posterior. Step 3: a mask restoration vs the alveolar canal or maxillary
+    sinus of its side; margin provisional (3 mm). Patterns with a constant answer to be dropped when balancing.'
+  status: approved
+- id: S10.3
+  family: F10
+  operation: verify
+  tier: T3
+  hops: 2
+  parameters: fdi
+  frame: Is the root of tooth {fdi} in contact with the inferior alveolar canal?
+  program: needs a distance property
+  answer_type: bool
+  policy: positive
+  data: future
+  notes: Clinically central for third molars; needs the parser.
+  status: later
+- id: S11.1
+  family: F11
+  operation: locate
+  tier: T2
+  hops: 1
+  parameters: any node with a box (description)
+  frame: Locate {description}.
+  program: description -> unique node -> box
+  answer_type: box
+  policy: positive
+  data: mask
+  notes: description from S4.1, S5, S6 phrases.
+  status: approved
+- id: S11.2
+  family: F11
+  operation: identify
+  tier: T2
+  hops: 1
+  parameters: box of a node
+  frame: What is in the box?
+  program: box -> node -> name
+  answer_type: class
+  policy: positive
+  data: mask
+  notes: Name = class (+ FDI for teeth).
+  status: approved
+- id: S12.1
+  family: F12
+  operation: describe
+  tier: T6
+  hops: n
+  parameters: region
+  frame: Describe the dental status of the {region}.
+  program: concatenate the answers of S1.2, S5.2, S8.1, S8.6 on the region
+  answer_type: free_text
+  policy: explicit
+  data: future
+  notes: Answer assembled from elementary answers; scored per fact. Later, outside this framework.
+  status: later
+- id: S13.1
+  family: F13
+  operation: verify
+  tier: T1
+  hops: 1
+  parameters: fdi; toothFinding
+  frame: Does tooth {fdi} have {a toothFinding}?
+  program: select(toothFinding) filter(at=fdi) exist
+  answer_type: bool
+  policy: closed-world
+  data: report
+  notes: 'NEW 2026-10-27. Yes only (report-only, open world). Asked only about teeth the mask segments, so the image shows
+    them. 2026-10-27: ''no'' from the reports, closed world for presence (D2): case with a report, quadrant scanned, no warning
+    there.'
+  status: approved
+- id: S13.2
+  family: F13
+  operation: verify
+  tier: T4
+  hops: 2
+  parameters: box of a present tooth; toothFinding
+  frame: Does the tooth in the box have {a toothFinding}?
+  program: box -> tooth -> relate(aboutStructure^-1) filter(class=toothFinding) exist
+  answer_type: bool
+  policy: closed-world
+  data: mask+report
+  notes: 'NEW 2026-10-27. Grounds a report finding on a mask tooth: find the tooth, then see the finding. Yes only. 2026-10-27:
+    ''no'' as S13.1.'
+  status: approved
+- id: S13.3
+  family: F13
+  operation: choose
+  tier: T5
+  hops: 1
+  parameters: fdi
+  frame: Are the root canals of tooth {fdi} filled to the apex, short of it, or beyond it?
+  program: select(EndodonticTreatment) filter(at=fdi) unique query(treatmentQuality)
+  answer_type: choice
+  policy: positive
+  data: report
+  notes: NEW 2026-10-27. Options adequate / underfilled / overfilled; a treatment whose report only says 'inadequate' is not
+    asked.
+  status: approved
+- id: S13.4
+  family: F13
+  operation: verify
+  tier: T5
+  hops: 1
+  parameters: fdi; treatmentQuality
+  frame: Are the root canals of tooth {fdi} {treatmentQuality text}?
+  program: select(EndodonticTreatment) filter(at=fdi) unique query(treatmentQuality) == quality
+  answer_type: bool
+  policy: exclusive
+  data: report
+  notes: 'NEW 2026-10-27. One quality per treatment: yes for its value, no for the others; ''inadequate'' gives only ''no''
+    to ''filled to the apex''.'
+  status: approved
+- id: S13.5
+  family: F13
+  operation: verify
+  tier: T1
+  hops: 1
+  parameters: side
+  frame: Does the {side} maxillary sinus show a pathology?
+  program: select(SinusPathology) relate(aboutStructure) filter(side) exist
+  answer_type: bool
+  policy: closed-world
+  data: report
+  notes: NEW 2026-10-27. 'No' when the case has a report, the mask segments the sinus (so it is in the scan) and SHACL warns
+    about neither the sinus nor its findings (D2, closed world for presence).
+  status: approved
+- id: S13.6
+  family: F13
+  operation: verify
+  tier: T4
+  hops: 2
+  parameters: fdi; A, B in toothFinding + crown, A != B
+  frame: Does tooth {fdi}, which has {A}, have {B}?
+  program: select(A) filter(at=fdi) exist ; select(B) filter(at=fdi) exist
+  answer_type: bool
+  policy: closed-world
+  data: mask+report
+  notes: 'NEW 2026-10-27, generalised: A is known on the tooth, B is answered yes or no with the closed world for presence
+    (crown: mask + reports; the others: reports). E.g. ''Does tooth 25, which has a crown, have an endodontic treatment?'',
+    ''Does tooth 36, which has an endodontic treatment, have a crown?'''
+  status: approved
+- id: S13.7
+  family: F13
+  operation: choose
+  tier: T5
+  hops: 1
+  parameters: fdi
+  frame: Does the periapical lesion of tooth {fdi} look radiolucent (dark) or radiopaque (bright)?
+  program: select(PeriapicalLesion) filter(at=fdi) unique query(radiodensity)
+  answer_type: choice
+  policy: positive
+  data: report
+  notes: 'NEW 2026-10-29. Data: 203 radiolucent, 21 radiopaque, 1 mixed (not asked). Visible on CBCT. SUGGEST: approve.'
+  status: proposed
+- id: S13.8
+  family: F13
+  operation: verify
+  tier: T2
+  hops: 1
+  parameters: fdi
+  frame: Is there bone loss around the implant replacing tooth {fdi}?
+  program: select(Implant) filter(replaces=fdi) unique; query(periImplantResorption) or not query(treatmentQuality)=adequate
+  answer_type: bool
+  policy: exclusive
+  data: mask+report
+  notes: 'NEW 2026-10-29. Yes: :periImplantResorption true (68). No: report judges the implant adequate, i.e. well osseointegrated,
+    stable (87), and gives no resorption. Implant ''inadequate'' without resorption not asked. SUGGEST: approve.'
+  status: proposed
+- id: S13.9
+  family: F13
+  operation: choose
+  tier: T5
+  hops: 1
+  parameters: fdi
+  frame: Is the periapical lesion of tooth {fdi} a granuloma or a cyst?
+  program: select(PeriapicalLesion) filter(at=fdi) unique query(lesionKind)
+  answer_type: choice
+  policy: positive
+  data: report
+  notes: 'NEW 2026-10-29. NOT CODED. Data: 82 granuloma, 27 cyst, 12 cementoma. Granuloma vs cyst is a histological diagnosis;
+    on CBCT it is a guess from size. SUGGEST: reject.'
+  status: proposed
+- id: S13.10
+  family: F13
+  operation: verify
+  tier: T2
+  hops: 1
+  parameters: fdi
+  frame: Is the caries of tooth {fdi} severe (deep)?
+  program: select(Caries) filter(at=fdi) unique query(severity)
+  answer_type: bool
+  policy: exclusive
+  data: report
+  notes: 'NEW 2026-10-29. NOT CODED. Data: caries 80 severe, 2 mild; sinus pathology 24 mild, 1 severe; no ''moderate''. Almost
+    one answer. SUGGEST: reject.'
+  status: proposed
+- id: S14.1
+  family: F14
+  operation: choose
+  tier: T5
+  hops: 1
+  parameters: side
+  frame: 'Across the mandibular body, where does the {side} mandibular canal run: on the lingual side, in the centre, or on
+    the buccal side?'
+  program: select(MandibularCanalCourse) unique query(canalPosition) relate(aboutStructure) filter(side)
+  answer_type: choice
+  policy: positive
+  data: report
+  notes: 'NEW 2026-10-29. Data: 559 lingual, 80 central, 161 buccal; centrolingual (28) and centrobuccal (4) not asked (DECIDE:
+    skip, or count them as lingual / buccal). The canal is segmented in all 527 masks. SUGGEST: approve.'
+  status: proposed
+- id: S14.2
+  family: F14
+  operation: verify
+  tier: T2
+  hops: 1
+  parameters: side, position
+  frame: Does the {side} mandibular canal run {position} of the mandibular body?
+  program: select(MandibularCanalCourse) unique query(canalPosition) relate(aboutStructure) filter(side) == position
+  answer_type: bool
+  policy: exclusive
+  data: report
+  notes: 'NEW 2026-10-29. Yes/no form of S14.1 (one position per canal). SUGGEST: approve.'
+  status: proposed
+- id: S14.3
+  family: F14
+  operation: choose
+  tier: T5
+  hops: 1
+  parameters: side
+  frame: Does the {side} mandibular canal run close to the alveolar crest, or deep, well below the root apices?
+  program: select(MandibularCanalCourse) unique query(canalDepth) relate(aboutStructure) filter(side)
+  answer_type: choice
+  policy: positive
+  data: report
+  notes: 'NEW 2026-10-29. Data: 174 deep (apical), 65 superficial. SUGGEST: approve.'
+  status: proposed
+- id: S14.4
+  family: F14
+  operation: verify
+  tier: T3
+  hops: 2
+  parameters: side, fdi
+  frame: Does the {side} mandibular canal touch the roots of tooth {fdi}?
+  program: select(MandibularCanalCourse) filter(related=fdi) query(canalToothContact) relate(aboutStructure) filter(side)
+    == contact
+  answer_type: bool
+  policy: exclusive
+  data: report
+  notes: 'NEW 2026-10-29. Yes: ''contact'' (77); no: ''no contact'' (31); ''close'' and ''between roots'' do not say, not
+    asked. Mostly third molars (38, 48): extraction risk. SUGGEST: approve.'
+  status: proposed
+- id: S14.5
+  family: F14
+  operation: verify
+  tier: T3
+  hops: 2
+  parameters: side, fdi
+  frame: Does the {side} mandibular canal run close to the roots of tooth {fdi}?
+  program: select(MandibularCanalCourse) filter(related=fdi) query(canalToothContact) relate(aboutStructure) filter(side)
+    != no contact
+  answer_type: bool
+  policy: exclusive
+  data: report
+  notes: 'NEW 2026-10-29. Yes: ''contact'', ''close'', ''between roots'' (410); no: ''no contact'' (31): unbalanced, the reports
+    name a tooth mostly when the canal is close to it. SUGGEST: approve, balancing will cut the yes.'
+  status: proposed
+- id: S14.6
+  family: F14
+  operation: verify
+  tier: T2
+  hops: 1
+  parameters: side
+  frame: Is the course of the {side} mandibular canal regular?
+  program: select(MandibularCanalCourse) unique query(regularCourse) relate(aboutStructure) filter(side)
+  answer_type: bool
+  policy: exclusive
+  data: report
+  notes: 'NEW 2026-10-29. NOT CODED. Data: 525 regular, 6 irregular. Almost one answer. SUGGEST: reject.'
+  status: proposed
