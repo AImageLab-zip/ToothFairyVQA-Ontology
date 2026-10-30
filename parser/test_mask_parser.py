@@ -220,7 +220,25 @@ def test_crown_chain():
     assert links == ["jawboneUpper", "jawboneUpper", "tooth44", "tooth45", "tooth46"], links
 
 
+def test_canal_distance():
+    """A lower tooth gets its distance to the canal on its side; one on a side without a canal and an upper one, none."""
+    a = np.zeros((220, 24, 80), np.uint8)
+    for f in (34, 36, 44):
+        a[x(f), 4:20, 20:50] = f
+    a[x(26), 4:20, 55:75] = 26
+    a[x(36), 10:14, 10:12] = 3  # left canal, 9 voxels (2.7 mm) under 36
+    with tempfile.TemporaryDirectory() as tmp:
+        write_case(Path(tmp), "case", a)
+        g = parse(Path(tmp) / "case", warn=lambda m: None)
+    local = lambda n: str(n).split("#")[1]
+    got = {tuple(sorted(map(local, g.objects(d, TF.aboutStructure)))): str(g.value(d, TF.distance))
+           for d in g.subjects(RDF.type, TF.ToothCanalDistance)}
+    assert got == {("alveolarCanalLeft", "tooth36"): "2.70", ("alveolarCanalLeft", "tooth34"): "4.74"}, got  # 34: 13 by 9 voxels
+    assert validate(g, shacl_graph=SHAPES, ont_graph=ONTOLOGY, inference="rdfs")[0]
+
+
 if __name__ == "__main__":
+    test_canal_distance()
     test_place_in_slots()
     test_crown_chain()
     test_split_crowns()

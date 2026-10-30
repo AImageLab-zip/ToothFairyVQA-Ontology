@@ -61,12 +61,13 @@ def local(t):
 
 
 def describe(g):
-    """{finding node: description for the LLM} of the case's findings, segments and BY_KEY classes aside."""
+    """{finding node: description for the LLM} of the case's findings, segments, tooth-canal distances and BY_KEY
+    classes aside."""
     fdi = lambda t: g.value(g.value(t, TF.hasPosition), TF.fdiNumber)
     out = {}
     for f in sorted(set(g.subjects(TF.fromSource, None))):
         types = [local(c) for c in g.objects(f, RDF.type)]
-        if {"SegmentedStructure", *BY_KEY} & set(types):
+        if {"SegmentedStructure", "ToothCanalDistance", *BY_KEY} & set(types):
             continue
         d = out[f] = {"id": local(f), "class": types[0], "sources": sorted(str(g.value(s, TF.filename)) for s in g.objects(f, TF.fromSource))}
         for p, role in ROLES.items():

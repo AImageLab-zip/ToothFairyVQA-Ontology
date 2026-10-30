@@ -120,7 +120,8 @@ python parser/mask_parser.py data/ToothFairy4 data/ttl_segmentation_report
 ```
 
 Each mask label becomes a segmented-structure finding about its anatomical structure, with bounding
-box, centroid and volume. Bridge, crown and implant labels are split into connected components and
+box, centroid and volume. Each segmented lower tooth also gets a tooth-canal distance finding, about the tooth and
+the alveolar canal on its side: the shortest distance between them in mm (`docs/geometric-findings.md`). Bridge, crown and implant labels are split into connected components and
 tied to teeth by what they touch (see the docstring of `parser/mask_parser.py`). A restoration whose
 tooth cannot be found is attached to its jawbone, reported on stderr and flagged by a SHACL warning.
 An implant with a tooth segmented on top of it is tied to that tooth with a warning: a tooth cannot sit on an
@@ -129,9 +130,9 @@ P-series scans often cut the maxilla off above the crowns, so the roots are not 
 that caps no segmented tooth and sits on no implant is taken to sit on its tooth, present but not segmented, and a
 bridge it belongs to is supported by that tooth (17 P cases, e.g. P322). The info "tooth not segmented" still
 marks each such crown.
-About 4 s per case; cases are independent, so a full run can be split across processes:
+About 5 s per case; cases are independent, so a full run can be split across processes:
 `ls -d data/ToothFairy4/*/mask | xargs -n1 dirname | xargs -P 24 -I{} python parser/mask_parser.py {} data/ttl_segmentation_report`
-(527 cases in under 3 minutes).
+(527 cases in about 4 minutes).
 
 Parse the English reports with an LLM (an OpenAI-compatible endpoint; `LLM_BASE_URL` and `LLM_MODEL` override
 the defaults, the lab's LiteLLM proxy and `qwen-auto`), then merge each case's mask and report graphs:

@@ -24,6 +24,8 @@ is split into as many crowns as it has cores over most erosion depths.
            absent slot nearest to it (the pontic of a cantilever bridge)
 A restoration whose tooth cannot be found is about its jawbone instead, with a warning on
 stderr; shapes.ttl flags it too (:RestorationToothShape).
+Each segmented lower tooth also gets its distance to the alveolar canal on its side, when that canal is segmented
+(:ToothCanalDistance, docs/geometric-findings.md).
 """
 import argparse
 import sys
@@ -263,6 +265,22 @@ def parse(case_dir, warn=lambda msg: print(msg, file=sys.stderr)):
         w, heights[label] = finding(f, TF.SegmentedStructure, a[objects[label - 1]] == label, objects[label - 1], label)
         if label in TEETH:
             teeth_xy[label] = w[:2]
+
+    # each lower tooth's distance to the canal on its side: one distance transform of the canal over the box holding
+    # it and those teeth, which holds the canal voxel nearest each tooth
+    for canal, side in ((3, "left"), (4, "right")):
+        teeth = [f for f in teeth_xy if jaw_of(f) == "lower" and side_of(f) == side]
+        if not teeth or canal not in nodes:
+            continue
+        sls = [objects[v - 1] for v in (canal, *teeth, *(f + 100 for f in teeth)) if v <= len(objects) and objects[v - 1]]
+        box = tuple(slice(min(s[d].start for s in sls), max(s[d].stop for s in sls)) for d in range(3))
+        dist = ndimage.distance_transform_edt(a[box] != canal, sampling=zooms)
+        for f in teeth:
+            node = N[f"canalDistance{f}"]
+            for t in [(node, RDF.type, TF.ToothCanalDistance), (node, TF.fromSource, src),
+                      (node, TF.aboutStructure, nodes[f]), (node, TF.aboutStructure, nodes[canal]),
+                      (node, TF.distance, Literal(Decimal(f"{dist[np.isin(a[box], (f, f + 100))].min():.2f}")))]:
+                g.add(t)
 
     # occlusal plane: between the top of the lower teeth and the bottom of the upper ones, or at the one
     # jaw's teeth (not the jawbones: the mandible reaches up to the condyles)

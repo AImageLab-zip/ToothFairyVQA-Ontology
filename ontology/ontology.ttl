@@ -420,6 +420,18 @@
     rdfs:domain :Finding ;
     rdfs:range xsd:decimal .
 
+# Measured between two segments of a mask.
+:ToothCanalDistance a owl:Class ;
+    rdfs:subClassOf :Finding ;
+    rdfs:label "tooth-canal distance"@en ;
+    rdfs:comment "How far a tooth is from an inferior alveolar canal, measured on a segmentation mask: the shortest straight distance between the voxels of the tooth (with its pulp) and those of the canal. About exactly two structures: one :Tooth and one :AlveolarCanal. A report describes the same relation in words, as the :canalToothContact of a :MandibularCanalCourse."@en .
+
+:distance a owl:AnnotationProperty ;
+    rdfs:label "distance"@en ;
+    rdfs:comment "Shortest distance in mm between the two structures a finding is about, between voxel centres: segments that touch are one voxel apart (0.3 mm in ToothFairy4), never 0. E.g. 2.41."@en ;
+    rdfs:domain :ToothCanalDistance ;
+    rdfs:range xsd:decimal .
+
 # --- Anatomical structures -----------------------------------------------------
 # An individual is one structure of one patient, e.g. tooth 36 of case 001.
 
