@@ -6,7 +6,7 @@ and checks its answers. Slow, and the model may vary: run on purpose, not with t
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
-from report_parser import TYPE_PROMPT, TYPE_SCHEMA, ask
+from report_parser import FINDING, TYPE_PROMPT, TYPE_SCHEMA, ask
 
 # (phrase, the findings it must give: (type, its teeth or None for any, its jaw or "" for any, attributes it must
 # have), the other types it may give)
@@ -58,7 +58,7 @@ CASES = [
 
 def test_llm():
     with ThreadPoolExecutor(8) as pool:
-        answers = list(pool.map(lambda c: ask(TYPE_PROMPT.format(phrase=c[0], sentence=c[0]), TYPE_SCHEMA)[0]["findings"], CASES))
+        answers = list(pool.map(lambda c: ask(FINDING.format(phrase=c[0], sentence=c[0]), TYPE_SCHEMA, TYPE_PROMPT)[0]["findings"], CASES))
     wrong = []
     for (phrase, expected, others), found in zip(CASES, answers):
         teeth = lambda f: set(f["about"] + f["supports"] + f["replaces"])

@@ -107,7 +107,7 @@ IOS and IOP sources will be added later.
 - **SHACL** for validation
 - **PROV-O** for provenance
 - Python: `rdflib` to build graphs and `pySHACL` to validate them; `nibabel`, `numpy` and `scipy`
-  to read the masks
+  to read the masks; `anthropic` to ask Claude
 
 Install: `pip install -r requirements.txt`
 
@@ -134,8 +134,9 @@ About 5 s per case; cases are independent, so a full run can be split across pro
 `ls -d data/ToothFairy4/*/mask | xargs -n1 dirname | xargs -P 24 -I{} python parser/mask_parser.py {} data/ttl_segmentation_report`
 (527 cases in about 4 minutes).
 
-Parse the English reports with an LLM (an OpenAI-compatible endpoint; `LLM_BASE_URL` and `LLM_MODEL` override
-the defaults, the lab's LiteLLM proxy and `qwen-auto`), then merge each case's mask and report graphs:
+Parse the English reports with Claude (`LLM_API_KEY` is an Anthropic API key, kept in the git-ignored `.env`:
+`set -a; . ./.env; set +a` exports it; `LLM_MODEL` overrides the default model,
+`claude-opus-5-5`, and `LLM_EFFORT` how much it thinks, default `medium`), then merge each case's mask and report graphs:
 
 ```bash
 LLM_API_KEY=... python parser/split_reports.py data/ToothFairy4 data/report_findings         # step 1, once per case
@@ -160,8 +161,8 @@ periapical lesions, sinus pathologies, mandibular canal courses or condyle findi
 side, merged on it and their attributes alone, and the merge leaves them out of the LLM grouping. `--free` types only these, and only the phrases that may name one (a third),
 into a folder of their own: that is how they were added to `data/ttl_textual_report` without retyping the prostheses
 and absences checked against the masks, so give both folders to the merge (a step 2 without `--free` types them
-too: then leave the `--free` folder out). `LLM_SHOW=1` prints every prompt, the model's reasoning and its
-answer as they stream. In the merged graph the
+too: then leave the `--free` folder out). `LLM_SHOW=1` prints every prompt, a summary of the model's reasoning
+and its answer. In the merged graph the
 shapes compare the two sources: a tooth a report calls absent that the mask segments, a report crown or bridge no
 mask crown or bridge meets.
 
@@ -169,13 +170,15 @@ View the ontology, the shapes and the parsed mouth graphs in 3D (three.js), serv
 
 ```bash
 python visualization/ontology_viz.py            # or: ... a.ttl b.ttl --port 8765 --cases data/ttl_segmentation_report
+python visualization/ontology_viz.py --cases sonnet=data/ttl_report opus=data/ttl_report_opus  # two runs side by side
 # open http://127.0.0.1:8765/  — the page reloads by itself when a .ttl file changes
 ```
 
 - **Ontology** tab: every class, property, individual and shape as a node. Shape encodes the kind of term;
   arrowheads on `rdfs:domain`/`rdfs:range` links read domain → property → range.
 - **Case** tab: one mouth graph from the cases folder (default `data/ttl_segmentation_report`; ‹ › or `[` `]` step
-  through them, `?case=<name>` links to one). The anatomical layout puts each segmented structure and
+  through them, `?case=<name>` links to one). Given several cases folders (`--cases NAME=DIR ...`), a selector
+  next to the case list shows the same case from another folder, `&set=<name>` in the link. The anatomical layout puts each segmented structure and
   restoration at its centroid, seen from the front, with its bounding box; teeth absent from the mask
   are faint, placed between their neighbours. Above it, an FDI dental chart: one badge per crown, bridge
   or implant on the tooth it is on, supported by or replaces; restorations tied to no tooth are listed

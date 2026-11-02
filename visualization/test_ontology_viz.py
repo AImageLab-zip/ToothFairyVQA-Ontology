@@ -103,8 +103,9 @@ def test_arch_positions():
     assert arch_positions({33: [0.0, 0, 0]}) == {33: [0.0, 0, 0]}  # nor one with a single tooth: no spacing to go by
 
 
-def serve(ttl, cases=None):
-    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(Handler, ttl=ttl, cases=cases))
+def serve(ttl, cases=None):  # cases: one folder, or {name: folder}
+    sets = cases if isinstance(cases, dict) else {"cases": cases} if cases else {}
+    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(Handler, ttl=ttl, sets=sets))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server, f"http://127.0.0.1:{server.server_port}/"
 
@@ -172,6 +173,31 @@ def test_cases():
             server.shutdown()
 
 
+def test_sets():
+    """Several cases folders: ?set= picks one, the first without it."""
+    with tempfile.TemporaryDirectory() as d:
+        ttl, a, b = write(d), Path(d, "a"), Path(d, "b")
+        for folder, extra in ((a, ""), (b, "c:t14 a :Tooth .")):
+            folder.mkdir()
+            (folder / "case_A.ttl").write_text(CASE + extra)
+        (b / "case_B.ttl").write_text(CASE)
+        server, base = serve(ttl, {"sonnet": a, "opus": b})
+        try:
+            assert json.load(urlopen(base + "api/sets")) == ["sonnet", "opus"]
+            assert json.load(urlopen(base + "api/cases")) == ["case_A"] and json.load(urlopen(base + "api/cases?set=opus")) == ["case_A", "case_B"]
+            ids = lambda q: {n["id"] for n in json.load(urlopen(base + "api/case?case=case_A" + q))["nodes"]}
+            assert "t14" in ids("&set=opus") and "t14" not in ids("") and ids("") == ids("&set=sonnet")
+            assert json.load(urlopen(base + "api/flags?set=opus")) == {}
+            for bad in ("api/cases?set=nope", "api/case?case=case_B&set=sonnet", "api/case?case=case_A&set=nope"):
+                try:
+                    urlopen(base + bad)
+                    raise AssertionError("expected HTTP 404")
+                except HTTPError as e:
+                    assert e.code == 404
+        finally:
+            server.shutdown()
+
+
 def test_flags():
     with tempfile.TemporaryDirectory() as d:
         ttl, cases = tuple(write(d)), Path(d, "cases")
@@ -197,5 +223,6 @@ if __name__ == "__main__":
     test_arch_positions()
     test_server()
     test_cases()
+    test_sets()
     test_flags()
     print("ok")

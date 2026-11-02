@@ -132,11 +132,13 @@ def consolidate(g, case, warn):
     if len(found) < 2 or not any((s, RDF.type, TF.TextReport) in g for f in found for s in g.objects(f, TF.fromSource)):
         return None  # nothing to group: a mask's findings are all different objects
     ids = {d["id"]: f for f, d in found.items()}
-    schema = {"type": "object", "required": ["groups"], "properties": {"groups": {"type": "array", "items": {
-        "type": "array", "minItems": 2, "items": {"enum": sorted(ids)}}}}}
+    schema = {"type": "object", "required": ["groups"], "additionalProperties": False, "properties": {"groups": {
+        "type": "array", "items": {"type": "array", "items": {"enum": sorted(ids)}}}}}  # structured outputs reject minItems 2
     answer, tokens = ask(PROMPT.format(findings="\n".join(json.dumps(d) for d in found.values())), schema)
     used = set()
     for group in answer["groups"]:
+        if len(group) < 2:  # a group of one says nothing
+            continue
         members = list(dict.fromkeys(ids[i] for i in group))
         d = [found[m] for m in members]
         roles = defaultdict(set)

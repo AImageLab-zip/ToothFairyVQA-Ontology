@@ -3,3 +3,4 @@ pyshacl
 nibabel
 numpy
 scipy
+anthropic

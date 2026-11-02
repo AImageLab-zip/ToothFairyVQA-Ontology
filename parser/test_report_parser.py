@@ -133,7 +133,7 @@ def test_parse():
              "Crown on tooth 26.": [finding("Crown", about=[26])]}
     asked = []
 
-    def ask(prompt, schema):
+    def ask(prompt, schema, system=None):
         asked.append(schema)
         if schema is split_reports.SCHEMA:
             [sentences] = [s for name, s in split.items() if prompt.endswith(texts[name])]
@@ -147,9 +147,10 @@ def test_parse():
     split_reports.warn = warnings.append
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
-        (tmp / "tf4/X001/reports_en").mkdir(parents=True)
-        for name, text in texts.items():
-            (tmp / "tf4/X001/reports_en" / name).write_text(text)
+        for lang in "en", "it":
+            (tmp / f"tf4/X001/reports_{lang}").mkdir(parents=True)
+            for name, text in texts.items():
+                (tmp / f"tf4/X001/reports_{lang}" / name).write_text(text)
         assert split_reports.main([str(tmp / "tf4"), str(tmp / "findings")]) == 0
         assert split_reports.main([str(tmp / "tf4"), str(tmp / "findings")]) == 0  # split already: nothing asked
         assert asked == [split_reports.SCHEMA] * 2
@@ -210,9 +211,10 @@ def test_probable():
 def test_by_key():
     """Fillings, endodontic treatments, caries, periapical lesions and sinus pathologies are one per tooth or sinus,
     merged on it alone: an unjudged or "inadequate" treatment joins the finer judged one, differently judged ones
-    stay apart. One about a tooth its quotes do not name is dropped. The merge leaves them be."""
+    stay apart. One about a tooth neither its quotes nor its phrases name is dropped. The merge leaves them be."""
     reports = [("X001/reports_en/a.txt", "Endodontic treatment of 46 and 36, adequate on 36. Periapical lesions at "
-                                         "31-32. Bilateral mucosal thickening of the maxillary sinuses. Caries on 15. Caries on almost all teeth."),
+                                         "31-32. Bilateral mucosal thickening of the maxillary sinuses. Caries on 15. Caries on almost all teeth. "
+                                         "Caries on the upper right second molar."),
                ("X001/reports_en/b.txt", "Root canal filling of 46 short of the apex. Inadequate endodontic treatment of 36. "
                                          "Endodontic treatment of 47, inadequate, overfilled.")]
     a, b = "Endodontic treatment of 46 and 36, adequate on 36", "Root canal filling of 46 short of the apex"
@@ -226,7 +228,8 @@ def test_by_key():
         finding("PeriapicalLesion", about=[31, 32], quotes=["Periapical lesions at 31-32"]),
         finding("SinusPathology", about=[26], side=["left", "right"], quotes=["Bilateral mucosal thickening"]),  # 26: ignored
         finding("Caries", about=[15], side=["left"], quality="overfilled", quotes=["Caries on 15"]),  # side, quality: ignored
-        finding("Caries", about=[11, 12], quotes=["Caries on almost all teeth"])])  # teeth not named: dropped
+        finding("Caries", about=[11, 12], quotes=["Caries on almost all teeth"]),  # teeth not named: dropped
+        {**finding("Caries", about=[17], quotes=["Caries on the upper right second molar"]), "phrases": ["Caries on tooth 17."]}])
     about = lambda node: [str(o).split("#")[1] for o in g.objects(node, TF.aboutStructure)]
     sources = lambda node: sorted(str(o).split("#")[1] for o in g.objects(node, TF.fromSource))
     endo = sorted((about(e), str(g.value(e, TF.treatmentQuality)), sources(e)) for e in g.subjects(RDF.type, TF.EndodonticTreatment))
@@ -234,8 +237,8 @@ def test_by_key():
                     (["tooth46"], "underfilled", ["report1", "report2"]), (["tooth47"], "overfilled", ["report2"])]
     assert sorted(about(f) for f in g.subjects(RDF.type, TF.PeriapicalLesion)) == [["tooth31"], ["tooth32"]]
     assert sorted(about(f) for f in g.subjects(RDF.type, TF.SinusPathology)) == [["maxillarySinusLeft"], ["maxillarySinusRight"]]
-    [caries] = g.subjects(RDF.type, TF.Caries)
-    assert about(caries) == ["tooth15"] and g.value(caries, TF.treatmentQuality) is None
+    caries = {about(c)[0]: c for c in g.subjects(RDF.type, TF.Caries)}  # 17 named by its phrase alone
+    assert caries.keys() == {"tooth15", "tooth17"} and g.value(caries["tooth15"], TF.treatmentQuality) is None
     assert merge.describe(g) == {}
     conforms, _, report = validate(g, shacl_graph=SHAPES, ont_graph=ONTOLOGY, inference="rdfs", allow_warnings=True)
     assert conforms and "another endodontic treatment of tooth 36" in report
@@ -244,11 +247,11 @@ def test_by_key():
 def test_attributes():
     """Attributes go to their property, on the types they apply to, one value each but for canal variants and condyle
     alterations. A sinus, canal or condyle finding is one per side; a canal's teeth are related teeth, and give its
-    side when none is said. Implants judged differently are not merged."""
+    side when none is said; a canal with neither is both. Implants judged differently are not merged."""
     text = ("Implant in 36 with peri-implant bone resorption. Healing screw on the implant in 46. Deep caries of 15. "
             "Apical granuloma of 26, radiolucent. Mild mucosal thickening of the left maxillary sinus. Regular course "
             "of the mandibular canals. Left mandibular canal in close relationship with 38. Right mandibular canal "
-            "close to 48 and 47. Flattened, remodeled right condyle.")
+            "close to 48 and 47. Mandibular canal with a predominantly lingual course. Flattened, remodeled right condyle.")
     g = to_graph("X001", [("X001/reports_en/a.txt", text)], [
         finding("Implant", replaces=[36], quality="inadequate", attributes=["peri-implant resorption", "severe"],  # not an implant's
                 quotes=["Implant in 36 with peri-implant bone resorption"]),
@@ -263,6 +266,7 @@ def test_attributes():
         finding("MandibularCanalCourse", side=["left", "right"], attributes=["regular course"], quotes=["Regular course of the mandibular canals"]),
         finding("MandibularCanalCourse", about=[38], attributes=["close", "contact"], quotes=["Left mandibular canal in close relationship with 38"]),
         finding("MandibularCanalCourse", about=[48, 47], side=["right"], attributes=["close"], quotes=["Right mandibular canal close to 48 and 47"]),
+        finding("MandibularCanalCourse", attributes=["lingual"], quotes=["Mandibular canal with a predominantly lingual course"]),
         finding("MandibularCondyleFinding", side=["right"], attributes=["flattening", "remodeling"], quotes=["Flattened, remodeled right condyle"])],
         lambda msg: None)
     local = lambda o: str(o).split("#")[1]
@@ -277,10 +281,10 @@ def test_attributes():
     assert [values(lesion, p) for p in (TF.lesionKind, TF.radiodensity, TF.lesionMargins)] == [["granuloma"], ["radiolucent"], ["regular"]]
     assert local(g.value(sinus, TF.aboutStructure)) == "maxillarySinusLeft" and values(sinus, TF.severity) == ["mild"]
     canals = sorted((local(g.value(c, TF.aboutStructure)), g.value(c, TF.regularCourse) is not None,
-                     sorted(map(local, g.objects(c, TF.relatedTooth))), values(c, TF.canalToothContact))
+                     sorted(map(local, g.objects(c, TF.relatedTooth))), values(c, TF.canalToothContact), values(c, TF.canalPosition))
                     for c in g.subjects(RDF.type, TF.MandibularCanalCourse))
-    assert canals == [("alveolarCanalLeft", False, ["tooth38"], ["close"]), ("alveolarCanalLeft", True, [], []),
-                      ("alveolarCanalRight", False, ["tooth47", "tooth48"], ["close"]), ("alveolarCanalRight", True, [], [])]
+    assert canals == [("alveolarCanalLeft", False, ["tooth38"], ["close"], []), ("alveolarCanalLeft", True, [], [], ["lingual"]),  # one per side and teeth
+                      ("alveolarCanalRight", False, ["tooth47", "tooth48"], ["close"], []), ("alveolarCanalRight", True, [], [], ["lingual"])]
     [condyle] = g.subjects(RDF.type, TF.MandibularCondyleFinding)
     assert g.value(condyle, TF.aboutStructure) == N.mandibularCondyleRight and (N.mandibularCondyleRight, RDF.type, TF.MandibularCondyle) in g
     assert values(condyle, TF.condyleAlteration) == ["flattening", "remodeling"]
@@ -382,7 +386,7 @@ def test_free():
     found = {"reports": [{"file": "X001/reports_en/a.txt", "text": sentence, "sentences": [
         {"sentence": sentence, "findings": ["Crown on tooth 26.", "Endodontic treatment of tooth 26."]}]}]}
     asked = []
-    report_parser.ask = lambda prompt, schema: (asked.append(prompt), ({"findings": [
+    report_parser.ask = lambda prompt, schema, system=None: (asked.append(prompt), ({"findings": [
         finding("Crown", about=[26]), finding("EndodonticTreatment", about=[26])]}, 1))[1]
     with tempfile.TemporaryDirectory() as tmp:
         (Path(tmp) / "X001.json").write_text(json.dumps(found))
@@ -391,32 +395,30 @@ def test_free():
     assert not list(g.subjects(RDF.type, TF.Crown)) and len(list(g.subjects(RDF.type, TF.EndodonticTreatment))) == 1
 
 
-def test_retry():
-    """A request the endpoint drops is sent again; the last failure is raised."""
-    import urllib.error
-    once, sleep, calls = report_parser.ask_once, report_parser.time.sleep, []
-
-    def flaky(prompt, schema):
-        calls.append(prompt)
-        if len(calls) < 3:
-            raise urllib.error.HTTPError("url", 502, "Bad Gateway", {}, None)
-        return {"ok": True}, 1
-    report_parser.time.sleep = lambda s: None
+def test_ask():
+    """The system prompt is sent cached; an answer that did not end (a refusal, one cut off) is raised."""
+    from contextlib import nullcontext
+    from types import SimpleNamespace as NS
+    sent, stop = [], ["end_turn"]
+    reply = lambda **kw: sent.append(kw) or NS(stop_reason=stop[0], stop_details=None, usage=NS(output_tokens=5),
+                                               content=[NS(type="text", text='{"ok": true}')])
+    client = report_parser.client
+    report_parser.client = lambda: NS(messages=NS(stream=lambda **kw: nullcontext(NS(get_final_message=lambda: reply(**kw)))))
     try:
-        report_parser.ask_once = flaky
-        assert report_parser.ask("p", {}) == ({"ok": True}, 1) and len(calls) == 3
-        report_parser.ask_once = lambda prompt, schema: (_ for _ in ()).throw(ConnectionResetError(104, "reset"))
+        assert report_parser.ask("p", {}, "system") == ({"ok": True}, 5)
+        assert sent[0]["system"] == [{"type": "text", "text": "system", "cache_control": {"type": "ephemeral"}}]
+        stop[0] = "refusal"
         try:
             report_parser.ask("p", {})
-            assert False, "the last failure is raised"
-        except ConnectionResetError:
+            assert False, "a refusal is raised"
+        except RuntimeError:
             pass
     finally:
-        report_parser.ask_once, report_parser.time.sleep = once, sleep
+        report_parser.client = client
 
 
 if __name__ == "__main__":
-    test_retry()
+    test_ask()
     test_jaw_findings()
     test_development()
     test_free()

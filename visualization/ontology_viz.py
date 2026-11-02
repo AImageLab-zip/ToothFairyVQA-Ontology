@@ -3,6 +3,7 @@
 
     python visualization/ontology_viz.py                   # ontology.ttl + shapes.ttl, cases from data/ttl_segmentation_report
     python visualization/ontology_viz.py a.ttl b.ttl --port 8765 --cases DIR
+    python visualization/ontology_viz.py --cases sonnet=data/ttl_report opus=data/ttl_report_opus  # a case from either
 
 Serves web/ on http://127.0.0.1:<port>/ (localhost only; all JavaScript is in the
 local web/vendor.js bundle). The page polls /api/version and reloads its data
@@ -17,7 +18,8 @@ two nodes becomes a link named by its predicate; everything else (literals, XSD
 datatypes, RDF/RDFS/OWL/SHACL vocabulary) becomes an attribute of its subject.
 
 Case tab: one mouth graph (<case>.ttl from the cases folder) laid out anatomically from the
-segmentation centroids, and validated against the TTL files above.
+segmentation centroids, and validated against the TTL files above. With several cases folders (the same cases
+parsed by different runs, say), the page picks the folder too.
 """
 import argparse
 import json
@@ -335,15 +337,17 @@ def update_flags(paths, cases, flags, done, imap=map):
         del flags[name]
 
 
-def watch_flags(paths, cases, flags):
-    """Keeps flags up to date in worker processes (SHACL takes seconds per case), checking every 3 s."""
+def watch_flags(paths, sets, flags):
+    """Keeps flags = {cases folder name: its flags} up to date in worker processes (SHACL takes seconds per case),
+    checking every 3 s."""
     done = {}
     with get_context("spawn").Pool(FLAG_WORKERS) as pool:  # daemonic workers: they die with the server
         while True:
-            try:
-                update_flags(paths, cases, flags, done, pool.imap)
-            except OSError as e:  # a case deleted mid-round: redone on the next one
-                print(f"case flags: {e}", flush=True)
+            for name, cases in sets.items():
+                try:
+                    update_flags(paths, cases, flags.setdefault(name, {}), done, pool.imap)
+                except OSError as e:  # a case deleted mid-round: redone on the next one
+                    print(f"case flags: {e}", flush=True)
             time.sleep(3)
 
 
@@ -355,36 +359,50 @@ def cached_json(paths, _stamp, what, case=None):
 
 
 class Handler(SimpleHTTPRequestHandler):
-    """Static files from web/, plus /api/ontology built from the TTL files, /api/cases listing the mouth
-    graphs in the cases folder, /api/case and /api/shacl for one of them (?case=<name>), /api/flags with the
-    worst SHACL severity of each case validated so far, and /api/version (with or without ?case=) for the
-    page's live reload."""
+    """Static files from web/, plus /api/ontology built from the TTL files, /api/sets naming the cases folders,
+    /api/cases listing the mouth graphs in one (?set=<name>, the first without one), /api/case and /api/shacl for
+    one of them (?case=<name>), /api/flags with the worst SHACL severity of each case validated so far, and
+    /api/version (with or without ?case=) for the page's live reload."""
 
-    def __init__(self, *args, ttl, cases=None, flags=None, **kwargs):
-        self.ttl, self.cases, self.flags = tuple(ttl), cases, flags if flags is not None else {}
+    def __init__(self, *args, ttl, sets=None, flags=None, **kwargs):  # sets: {name: cases folder}
+        self.ttl, self.sets, self.flags = tuple(ttl), sets or {}, flags if flags is not None else {}
         super().__init__(*args, directory=WEB, **kwargs)
+
+    def folder(self, query):
+        """(name, cases folder) of ?set=, the first without one, (None, None) without folders; KeyError for an unknown one."""
+        name = parse_qs(query).get("set", [""])[0] or next(iter(self.sets), None)
+        if name is None:
+            return None, None
+        if name not in self.sets:
+            raise KeyError(f"no cases folder {name!r}")
+        return name, self.sets[name]
 
     def case_path(self, query):
         """The cases-folder file named by ?case=, None without one; KeyError for anything else."""
         name = parse_qs(query).get("case", [""])[0]
         if not name:
             return None
-        p = (self.cases / f"{name}.ttl").resolve() if self.cases else None
-        if p is None or p.parent != self.cases.resolve() or not p.is_file():  # no paths out of the folder
+        cases = self.folder(query)[1]
+        p = (cases / f"{name}.ttl").resolve() if cases else None
+        if p is None or p.parent != cases.resolve() or not p.is_file():  # no paths out of the folder
             raise KeyError(f"no case {name!r}")
         return p
 
     def do_GET(self):
         url = urlparse(self.path)
         what = url.path.removeprefix("/api/")
-        if what not in ("ontology", "case", "shacl", "version", "cases", "flags"):
+        if what not in ("ontology", "case", "shacl", "version", "sets", "cases", "flags"):
             return super().do_GET()
         try:
-            if what == "cases":
-                names = sorted(p.stem for p in self.cases.glob("*.ttl")) if self.cases and self.cases.is_dir() else []
+            if what == "sets":
+                status, body = 200, json.dumps(list(self.sets)).encode()
+            elif what == "cases":
+                cases = self.folder(url.query)[1]
+                names = sorted(p.stem for p in cases.glob("*.ttl")) if cases and cases.is_dir() else []
                 status, body = 200, json.dumps(names).encode()
             elif what == "flags":
-                status, body = 200, json.dumps(dict(self.flags)).encode()  # a copy: the watcher thread writes it
+                flags = self.flags.get(self.folder(url.query)[0], {})
+                status, body = 200, json.dumps(dict(flags)).encode()  # a copy: the watcher thread writes it
             else:
                 case = None if what == "ontology" else self.case_path(url.query)
                 if case is None and what in ("case", "shacl"):
@@ -411,12 +429,14 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("ttl", nargs="*", type=Path, default=[ROOT / "ontology/ontology.ttl", ROOT / "ontology/shapes.ttl"])
     ap.add_argument("--port", type=int, default=8765)
-    ap.add_argument("--cases", type=Path, default=ROOT / "data/ttl_segmentation_report", help="folder of mouth graphs (<case>.ttl) to pick from")
+    ap.add_argument("--cases", nargs="+", default=[str(ROOT / "data/ttl_segmentation_report")], metavar="[NAME=]DIR",
+                    help="folders of mouth graphs (<case>.ttl) to pick from, named NAME or after the folder")
     a = ap.parse_args()
-    ttl, cases, flags = tuple(p.resolve() for p in a.ttl), a.cases.resolve(), {}
-    if cases.is_dir():
-        threading.Thread(target=watch_flags, args=(ttl, cases, flags), daemon=True).start()
-    handler = partial(Handler, ttl=ttl, cases=cases, flags=flags)
+    sets = {n or Path(d).name: Path(d).resolve() for n, _, d in (c.rpartition("=") for c in a.cases)}
+    ttl, sets, flags = tuple(p.resolve() for p in a.ttl), {n: d for n, d in sets.items() if d.is_dir()}, {}
+    if sets:
+        threading.Thread(target=watch_flags, args=(ttl, sets, flags), daemon=True).start()
+    handler = partial(Handler, ttl=ttl, sets=sets, flags=flags)
     server = ThreadingHTTPServer(("127.0.0.1", a.port), handler)  # localhost only
     print(f"Serving {', '.join(f.name for f in a.ttl)} at http://127.0.0.1:{server.server_port}/  (Ctrl+C to stop)", flush=True)
     try:

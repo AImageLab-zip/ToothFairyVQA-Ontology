@@ -11,3 +11,5 @@ data/
 .code-review-graph/
 .superpowers/
 docs/
+# Secrets
+.env

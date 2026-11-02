@@ -5,8 +5,8 @@ with an LLM: step 2 of the report parsing.
     LLM_API_KEY=... python parser/report_parser.py FINDINGS OUT [--limit N] [--free]
 
 FINDINGS is the folder of <case>.json that parser/split_reports.py (step 1) writes, or one file in it; the graph of
-each case is written to OUT/<case>.ttl. The LLM (an OpenAI-compatible chat endpoint: LLM_BASE_URL, default the
-lab's LiteLLM proxy, and LLM_MODEL, default "qwen-auto") types each finding on its own, answering JSON constrained by TYPE_SCHEMA:
+each case is written to OUT/<case>.ttl. The LLM (Claude, through the Anthropic API: LLM_API_KEY, LLM_MODEL, default
+"claude-opus-5-5", and LLM_EFFORT, default "medium") types each finding on its own, answering JSON constrained by TYPE_SCHEMA:
 a tooth absence, a prosthetic device, an implant, a healing abutment, an orthodontic appliance, a filling, an
 endodontic treatment, caries, a periapical lesion, a sinus pathology, a mandibular canal course, a mandibular condyle
 finding, a root residue, a post-extraction socket, a jaw atrophy, a pathological lesion, a tooth development
@@ -19,11 +19,12 @@ sentence is found in no report is dropped with a warning on stderr: the LLM may 
 the same thing are one, whichever reports say it, the teeth a device replaces are absent, and an absence where a
 post-extraction socket is said is that socket. A vaguer judgement of an endodontic treatment (none, or "inadequate")
 joins the one finer judgement of it on the same tooth ("underfilled"); judged differently ("adequate" and
-"underfilled"), they stay apart. Teeth the quotes do not name (stated) make a
+"underfilled"), they stay apart. Teeth neither the quotes nor the split's phrases name (stated: the split writes out
+the teeth the context gives, "the third molars", "the same tooth") make a
 finding :probable; no mask confirms a BY_KEY finding, so a probable one is dropped instead.
 --free types only the findings no mask segments (BY_KEY), and only the phrases that may name one (FREE_WORDS), into
 graphs of their own: to add them to an earlier parse without retyping it, as one more input of parser/merge.py.
-LLM_SHOW=1 prints each prompt, the model's reasoning and its answer on stderr as they stream (in both steps).
+LLM_SHOW=1 prints each prompt, a summary of the model's reasoning and its answer on stderr (in both steps).
 Node names match the mask parser's, so the graphs of a case merge by union (parser/merge.py).
 """
 import argparse
@@ -32,19 +33,18 @@ import os
 import re
 import sys
 import time
-import urllib.error
-import urllib.request
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from functools import cache
 from pathlib import Path
 
+import anthropic
 from rdflib import RDF, RDFS, Graph, Literal, Namespace
 
 from mask_parser import DATA, TEETH, TF, add_structure, side_of
 
-BASE_URL = os.environ.get("LLM_BASE_URL", "https://llm.example.com/v1")
-MODEL = os.environ.get("LLM_MODEL", "qwen-auto")
-THINKING_BUDGET = int(os.environ.get("LLM_THINKING_BUDGET", 2048))  # tokens of reasoning before the answer
+MODEL = os.environ.get("LLM_MODEL", "claude-opus-5-5")
+EFFORT = os.environ.get("LLM_EFFORT", "medium")  # low, medium, high, xhigh or max: how much the model thinks
 SHOW = os.environ.get("LLM_SHOW")
 TYPES = {"ToothAbsence": TF.ToothAbsence, "Crown": TF.Crown, "Bridge": TF.Bridge, "PostAndCore": TF.PostAndCore,
          "RemovableProsthesis": TF.RemovableProsthesis, "OrthodonticAppliance": TF.OrthodonticAppliance,
@@ -115,16 +115,14 @@ MULTI = {TF.canalVariant, TF.condyleAlteration, TF.lesionMorphology, TF.atrophyD
          TF.developmentFeature, TF.periodontalFeature}  # the properties that take several values
 
 FDI = {"type": "array", "items": {"type": "integer", "enum": TEETH}}
-TYPE_SCHEMA = {"type": "object", "required": ["findings"], "properties": {"findings": {"type": "array", "items": {
-    "type": "object", "required": ["type", "about", "supports", "replaces", "jaw", "side", "quality", "attributes"],
+TYPE_SCHEMA = {"type": "object", "required": ["findings"], "additionalProperties": False, "properties": {"findings": {
+    "type": "array", "items": {"type": "object", "additionalProperties": False, "required": ["type", "about", "supports", "replaces", "jaw", "side", "quality", "attributes"],
     "properties": {"type": {"enum": list(TYPES)}, "about": FDI, "supports": FDI, "replaces": FDI,
                    "jaw": {"enum": ["", "upper", "lower"]}, "side": {"type": "array", "items": {"enum": ["left", "right"]}},
                    "quality": {"enum": QUALITY}, "attributes": {"type": "array", "items": {"enum": list(dict.fromkeys(w for w, *_ in ATTRIBUTES))}}}}}}}
 
-TYPE_PROMPT = """A dental CBCT radiology report states this finding:
-"{phrase}"
-in the sentence: "{sentence}"
-
+# The system prompt of every finding (FINDING), the same for all: the API caches it.
+TYPE_PROMPT = """You are given a finding a dental CBCT radiology report states, and the sentence it comes from. \
 Say, as JSON, which of the following the finding is, if any. The finding is what counts; the sentence only helps \
 read it: list nothing the finding does not state.
 - ToothAbsence: a permanent tooth that is missing (absent, extracted, edentulous gap or ridge). "about": the missing \
@@ -171,7 +169,7 @@ a polyp or retention cyst, foreign material). "side": "left", "right", or both f
 Attributes, when the report says: "mild" (slight, minimal), "moderate" or "severe" (marked, extensive); "radiopaque" \
 for an opacified sinus.
 - MandibularCanalCourse: the course of an inferior alveolar (mandibular) canal or nerve, regular or not. "side": the \
-canal's side, both for "the mandibular canals"; empty when only its teeth tell it. "about": the teeth it is described \
+canal's side, both for "the mandibular canals"; empty when only its teeth tell it, or nothing does. "about": the teeth it is described \
 against ("in close relationship with the roots of 38"). Attributes, as the finding states them: "regular course" or \
 "irregular course" (irregular, displaced); its position across the mandible, "lingual", "centrolingual", "central", \
 "centrobuccal" or "buccal" (vestibular); its height, "superficial" (superficialized, near the alveolar crest) or \
@@ -226,8 +224,8 @@ Rules:
 - Teeth are FDI numbers 11-48 ("4.6" is 46). Expand ranges and groups into every tooth they cover, along the arch \
 and across the midline ("from 45 to 47" is 45, 46, 47; "from 12 to 22" is 12, 11, 21, 22; "third molars" are 18, \
 28, 38, 48). Except for missing teeth (see ToothAbsence), skip a finding you cannot tie to teeth (or, for a denture, \
-to a jaw; for a sinus or condyle, to a side; for a canal, to a side or teeth; for a jaw atrophy or lesion, to a jaw \
-or teeth).
+to a jaw; for a sinus or condyle, to a side; for a jaw atrophy or lesion, to a jaw or teeth). A canal finding is \
+kept with no side or teeth: the report means both canals.
 - Hedged findings ("likely", "probable") are findings: list them. A statement that there is nothing to report ("no \
 periapical lesions", "no osteolytic lesions", "no caries", "sinuses clear", "condyles regular") is not, but a \
 canal's regular course is.
@@ -235,56 +233,41 @@ canal's regular course is.
 about a whole jaw and no teeth or is a JawAtrophy or PathologicalLesion, "quality" empty except for an \
 EndodonticTreatment or an Implant, and "attributes" empty except as listed for the type, with only what the finding \
 states.
-- Incisive and lingual canals and anything else are none of these: {{"findings": []}}.
+- Incisive and lingual canals and anything else are none of these: {"findings": []}.
 
 Answer one item per object, e.g. for "Bridge from 34 to 37 on abutments 34 and 37, with pontics 35 and 36.":
-{{"findings": [{{"type": "Bridge", "about": [], "supports": [34, 37], "replaces": [35, 36], "jaw": "", "side": [], "quality": "", "attributes": []}}]}}
+{"findings": [{"type": "Bridge", "about": [], "supports": [34, 37], "replaces": [35, 36], "jaw": "", "side": [], "quality": "", "attributes": []}]}
 for "Bridge from 47 to 45." in the sentence "Bridge 47-45.":
-{{"findings": [{{"type": "Bridge", "about": [45, 46, 47], "supports": [], "replaces": [], "jaw": "", "side": [], "quality": "", "attributes": []}}]}}
+{"findings": [{"type": "Bridge", "about": [45, 46, 47], "supports": [], "replaces": [], "jaw": "", "side": [], "quality": "", "attributes": []}]}
 for "Mild atrophy of the left mandibular molar region.":
-{{"findings": [{{"type": "JawAtrophy", "about": [36, 37, 38], "supports": [], "replaces": [], "jaw": "lower", "side": [], "quality": "", "attributes": ["mild"]}}]}}
+{"findings": [{"type": "JawAtrophy", "about": [36, 37, 38], "supports": [], "replaces": [], "jaw": "lower", "side": [], "quality": "", "attributes": ["mild"]}]}
 and for "Predominantly lingual course of the left mandibular canal, in close relationship with tooth 38.":
-{{"findings": [{{"type": "MandibularCanalCourse", "about": [38], "supports": [], "replaces": [], "jaw": "", "side": ["left"], "quality": "", "attributes": ["lingual", "close"]}}]}}"""
+{"findings": [{"type": "MandibularCanalCourse", "about": [38], "supports": [], "replaces": [], "jaw": "", "side": ["left"], "quality": "", "attributes": ["lingual", "close"]}]}"""
+FINDING = 'The finding: "{phrase}"\nin the sentence: "{sentence}"'
 
 
-def ask(prompt, schema, tries=4):
-    """(answer, generated tokens): the LLM's answer to a prompt, as parsed JSON constrained by a schema. A request
-    the endpoint drops under load (502, 524, 404, a reset connection) is sent again, after 30 s, 60 s, 90 s."""
-    for n in range(1, tries + 1):
-        try:
-            return ask_once(prompt, schema)
-        except (urllib.error.URLError, ConnectionError) as e:  # HTTPError is a URLError
-            if n == tries:
-                raise
-            print(f"LLM request failed ({e}), retrying in {30 * n} s", file=sys.stderr)
-            time.sleep(30 * n)
+@cache
+def client():
+    return anthropic.Anthropic(api_key=os.environ["LLM_API_KEY"], max_retries=8)  # retries 429, 5xx, dropped connections
 
 
-def ask_once(prompt, schema):
-    body = {"model": MODEL, "messages": [{"role": "user", "content": prompt}], "temperature": 0,
-            "stream": True, "stream_options": {"include_usage": True},
-            "thinking_token_budget": THINKING_BUDGET,  # vLLM: unbounded, the model thinks 20-60k tokens per case
-            "max_tokens": THINKING_BUDGET + 16384,  # answers take 1-3k; a looping one (A027: 500k chars) fails fast
-            "response_format": {"type": "json_schema", "json_schema": {"name": "answer", "schema": schema}}}
-    req = urllib.request.Request(f"{BASE_URL}/chat/completions", json.dumps(body).encode(), {
-        "Content-Type": "application/json", "Authorization": f"Bearer {os.environ['LLM_API_KEY']}",
-        "User-Agent": "toothfairy-report-parser"})  # Cloudflare rejects urllib's default User-Agent
-    content, tokens = [], None
+def ask(prompt, schema, system=None):
+    """(answer, generated tokens): the LLM's answer to a prompt, as parsed JSON constrained by a schema. A system
+    prompt is cached: the requests after the first read it at a tenth of the price, for 5 minutes after the last."""
+    kw = {"system": [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}]} if system else {}
     if SHOW:
-        print(f"===== prompt\n{prompt}\n===== reasoning", file=sys.stderr)
-    with urllib.request.urlopen(req, timeout=600) as r:  # streamed: Cloudflare drops a reply silent for 100 s
-        for line in r:
-            if line.startswith(b"data: {"):
-                chunk = json.loads(line[6:])
-                tokens = (chunk.get("usage") or {}).get("completion_tokens", tokens)
-                if chunk["choices"]:
-                    delta = chunk["choices"][0]["delta"]
-                    content.append(delta.get("content") or "")
-                    if SHOW:
-                        print(delta.get("reasoning_content") or delta.get("reasoning") or "", end="", file=sys.stderr, flush=True)
+        kw["thinking"] = {"type": "adaptive", "display": "summarized"}
+        print(f"===== prompt\n{prompt}", file=sys.stderr)
+    with client().messages.stream(model=MODEL, max_tokens=64000, messages=[{"role": "user", "content": prompt}],  # streamed:
+            output_config={"effort": EFFORT, "format": {"type": "json_schema", "schema": schema}}, **kw) as s:  # room to think
+        r = s.get_final_message()
+    if r.stop_reason != "end_turn":  # a refusal, or an answer cut off at max_tokens
+        raise RuntimeError(f"LLM stopped: {r.stop_reason} {r.stop_details or ''}")
+    answer = next(b.text for b in r.content if b.type == "text")
     if SHOW:
-        print(f"\n===== answer ({tokens} tokens)\n{''.join(content)}", file=sys.stderr)
-    return json.loads("".join(content)), tokens
+        reasoning = "".join(b.thinking for b in r.content if b.type == "thinking")
+        print(f"===== reasoning\n{reasoning}\n===== answer ({r.usage.output_tokens} tokens)\n{answer}", file=sys.stderr)
+    return json.loads(answer), r.usage.output_tokens
 
 
 def norm(s):
@@ -354,9 +337,9 @@ def to_graph(case, reports, findings, warn=lambda msg: print(msg, file=sys.stder
                       for x in dict.fromkeys(f["about"] + f["replaces"])] or [{**f, "supports": [], "jaw": ""}]
         elif t in ONE_TOOTH:
             split += [{**f, "about": [x], "supports": [], "replaces": []} for x in teeth] or [f]
-        elif t in SIDES:  # a canal's teeth are its landmarks: they go with their side, and give it when none is said
-            f = {**f, "about": teeth if t in CANAL else [], "supports": [], "replaces": [], "jaw": ""}
-            sides = list(dict.fromkeys(f["side"] or [side_of(x) for x in f["about"]]))
+        elif t in SIDES:  # a canal's teeth are its landmarks: they go with their side, and give it when none is said;
+            f = {**f, "about": teeth if t in CANAL else [], "supports": [], "replaces": [], "jaw": ""}  # with neither, both canals
+            sides = list(dict.fromkeys(f["side"] or [side_of(x) for x in f["about"]])) or (["left", "right"] if t in CANAL else [])
             for s in sides:
                 about = [x for x in f["about"] if side_of(x) == s] if len(sides) > 1 else f["about"]
                 split.append({**f, "side": [s], "about": about,  # a contact is with the roots of teeth: none named, none
@@ -371,7 +354,7 @@ def to_graph(case, reports, findings, warn=lambda msg: print(msg, file=sys.stder
             split += [f] + [{**f, "type": "ToothAbsence", "about": [x], "supports": [], "replaces": [], "jaw": "",
                              "quality": "", "attributes": []} for x in dict.fromkeys(f["replaces"])]
     same = {}  # findings saying the same thing, in one report or several, are one
-    join = lambda a, b: {**a, "quotes": list(dict.fromkeys(a["quotes"] + b["quotes"]))}
+    join = lambda a, b: {**a, **{k: list(dict.fromkeys(a.get(k, []) + b.get(k, []))) for k in ("quotes", "phrases")}}
     for f in split:
         key = (f["type"], f["jaw"], tuple(f["side"]), *(tuple(sorted(set(f[k]))) for k in ROLES),
                tuple(sorted(f["attributes"])), f["quality"])  # the quality last: FINER below
@@ -398,7 +381,7 @@ def to_graph(case, reports, findings, warn=lambda msg: print(msg, file=sys.stder
             warn(f"{case}: {f['type']} {teeth} dropped: {'no quote found in the reports' if not quotes else 'no tooth, jaw or side'}: {f['quotes']}")
             continue
         # teeth read into a vague statement; not a region's, which only locate an atrophy or lesion
-        vague = set() if f["type"] in JAWS else {t for ts in teeth.values() for t in ts} - stated(quotes)
+        vague = set() if f["type"] in JAWS else {t for ts in teeth.values() for t in ts} - stated(quotes + f.get("phrases", []))
         if vague and f["type"] in BY_KEY:  # no mask confirms these: a guessed tooth is noise
             warn(f"{case}: {f['type']} {teeth} dropped: teeth {sorted(vague)} not named: {quotes}")
             continue
@@ -439,13 +422,13 @@ def to_graph(case, reports, findings, warn=lambda msg: print(msg, file=sys.stder
 
 def parse(path, warn=lambda msg: print(msg, file=sys.stderr), free=False):
     """(mouth graph, tokens the LLM generated) of one case from its split findings, <case>.json: each finding is
-    typed, and keeps the sentence it was split from as its quote. free: only the BY_KEY types (see --free)."""
+    typed, and keeps the sentence it was split from as its quote, and its phrase. free: only the BY_KEY types (see --free)."""
     reports = json.loads(path.read_text())["reports"]
     phrases = [(s["sentence"], p) for r in reports for s in r["sentences"] for p in s["findings"]  # (sentence, finding)
                if not free or FREE_WORDS.search(p)]
     with ThreadPoolExecutor(1 if SHOW else 8) as pool:  # 8 requests at once; one at a time when shown, or the streams interleave
-        typed = list(pool.map(lambda sp: ask(TYPE_PROMPT.format(phrase=sp[1], sentence=sp[0]), TYPE_SCHEMA), phrases))
-    findings = [{**f, "quotes": [sentence]} for (sentence, _), (answer, _) in zip(phrases, typed) for f in answer["findings"]
+        typed = list(pool.map(lambda sp: ask(FINDING.format(phrase=sp[1], sentence=sp[0]), TYPE_SCHEMA, TYPE_PROMPT), phrases))
+    findings = [{**f, "quotes": [sentence], "phrases": [phrase]} for (sentence, phrase), (answer, _) in zip(phrases, typed) for f in answer["findings"]
                 if not free or f["type"] in BY_KEY]
     return to_graph(path.stem, [(r["file"], r["text"]) for r in reports], findings, warn), sum(n or 0 for _, n in typed)
 
@@ -464,7 +447,7 @@ def main(argv=None):
     if a.limit is not None and a.limit < 1:
         ap.error("--limit must be at least 1")
     if not os.environ.get("LLM_API_KEY"):
-        ap.error("set LLM_API_KEY to the API key of the LLM endpoint")
+        ap.error("set LLM_API_KEY to an Anthropic API key")
     files = ([a.findings] if a.findings.is_file() else sorted(a.findings.glob("*.json")))[:a.limit]
     if not files:
         ap.error(f"no <case>.json in {a.findings}")

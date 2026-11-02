@@ -14,7 +14,7 @@
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   header { height: 46px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
   .brand { font-weight: 700; letter-spacing: .02em; margin-right: 6px; }
-  #casePick { display: flex; gap: 4px; align-items: center; } #case { max-width: 230px; }
+  #casePick { display: flex; gap: 4px; align-items: center; } #case { max-width: 230px; } #set { max-width: 160px; }
   #sources { color: var(--muted); }
   #search { width: 300px; margin-left: auto; }
   #stats { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 230px; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -87,6 +87,7 @@
   <button class="tab" data-view="onto">Ontology</button>
   <button class="tab" data-view="case" hidden>Case</button>
   <span id="casePick" hidden>
+    <select id="set" aria-label="Cases folder: which run the mouth graph comes from" title="Cases folder: which run the mouth graph comes from" hidden></select>
     <button id="prev" title="Previous case ( [ )" aria-label="Previous case">‹</button>
     <select id="case" aria-label="Mouth graph (from the cases folder)"></select>
     <button id="next" title="Next case ( ] )" aria-label="Next case">›</button>
@@ -142,7 +143,7 @@ const views = {
       { key: 'validation', label: 'Validation (SHACL)', get: n => [n.validation] },
     ],
     layouts: [['anatomical', 'anatomical'], ['force', 'force']],
-    defaults: { case: '', layout: 'anatomical', colorBy: 'kind', labels: 'auto', hops: 0, hideIsolated: false,
+    defaults: { case: '', set: '', layout: 'anatomical', colorBy: 'kind', labels: 'auto', hops: 0, hideIsolated: false,
                 hidden: { kind: ['SegmentedStructure', 'Pulp', 'ToothPosition', 'SidePosition', 'JawPosition'] }, hiddenPreds: ['hasStructure'] },
     cols: [['name', 'Node'], ['kind', 'Class'], ['teeth', 'Teeth'], ['vol', 'mm³', 'num'], ['validation', 'SHACL']],
     sort: { key: 'kind', dir: 1 },
@@ -210,9 +211,10 @@ for (const v of Object.values(views)) {
   // pinned: nodes navigated to while filtered out, shown anyway until 'unpin' or Reset
   Object.assign(v, { D: null, sel: null, query: '', mi: -1, mode: 'graph', pinned: new Set(), vis: { nodes: [], links: [] }, visIds: new Set(), hl: null, version: null });
 }
-const linked = new URLSearchParams(location.search).get('case');  // ?case=<name> opens that mouth graph
-if (linked !== null) { views.case.S.case = linked; V = views.case; }
-const qs = (v = V) => v.name === 'case' && v.S.case ? `?case=${encodeURIComponent(v.S.case)}` : '';
+const linked = new URLSearchParams(location.search);  // ?case=<name>[&set=<cases folder>] opens that mouth graph
+if (linked.has('case')) { views.case.S.case = linked.get('case'); views.case.S.set = linked.get('set') ?? views.case.S.set; V = views.case; }
+const setQ = () => views.case.S.set ? `?set=${encodeURIComponent(views.case.S.set)}` : '';
+const qs = (v = V) => v.name === 'case' && v.S.case ? `?case=${encodeURIComponent(v.S.case)}` + setQ().replace('?', '&') : '';
 
 // ---------------------------------------------------------------- data
 const worst = issues => ['Violation', 'Warning', 'Info'].find(s => issues.some(i => i.severity === s)) ?? 'ok';
@@ -689,20 +691,21 @@ async function switchView(name) {
 document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => switchView(b.dataset.view)));
 async function load(v) {
   let data;
-  try { data = await getJSON(v.api + qs(v)); }
+  const q = qs(v);
+  try { data = await getJSON(v.api + q); }
   catch (err) { if (V === v) renderStats(String(err.message ?? err)); return; }  // e.g. a Turtle syntax error: keep the last good graph
   if (v.name === 'case') for (const n of data.nodes) { n.issues = []; n.validation = 'validating…'; }
   const fresh = !v.D || v.D.case !== data.case;
   prepare(v, data);
-  if (v.name === 'case') validate(v);
+  if (v.name === 'case') validate(v, q);
   if (V !== v) return;
   if (fresh) return show();
   fixNodes(); renderSide(); rebuild(); refresh(); renderDetails();
 }
-async function validate(v) {  // SHACL takes a few seconds: the case is drawn first, its results added when they arrive
+async function validate(v, q) {  // SHACL takes a few seconds: the case is drawn first, its results added when they arrive
   const D = v.D;
   let found = {};
-  try { found = await getJSON('/api/shacl?case=' + encodeURIComponent(D.case)); } catch (err) { D.shaclError = 'SHACL failed: ' + (err.message ?? err); }
+  try { found = await getJSON('/api/shacl' + q); } catch (err) { D.shaclError = 'SHACL failed: ' + (err.message ?? err); }
   if (v.D !== D) return;  // another case, or a reload, came first
   for (const n of D.nodes) { n.issues = found[n.iri] ?? []; n.validation = worst(n.issues); n._hay = hay(n); }
   D.validated = true;
@@ -723,7 +726,7 @@ function renderFlags() {  // markers in the case list, set in place so an open l
 }
 async function syncFlags() {
   if (!cases.length) return;
-  const f = await getJSON('/api/flags');
+  const f = await getJSON('/api/flags' + setQ());
   if (JSON.stringify(f) !== JSON.stringify(flags)) { flags = f; renderFlags(); }
 }
 async function poll() {
@@ -740,13 +743,27 @@ async function openCase(name) {
   await sync(v);
 }
 const step = d => { const i = cases.indexOf(views.case.S.case); openCase(cases[(i + d + cases.length) % cases.length]); };
+async function openSet(name) {  // the same case, from another cases folder (another run)
+  const v = views.case;
+  v.S.set = name; flags = {};
+  try { cases = await getJSON('/api/cases' + setQ()); } catch { cases = []; }
+  listCases(); renderFlags();
+  await openCase(cases.includes(v.S.case) ? v.S.case : cases[0] ?? '');
+}
+const listCases = () => { $('#case').innerHTML = cases.map(c => `<option value="${esc(c)}" ${c === views.case.S.case ? 'selected' : ''}>${esc(c)}</option>`).join(''); };
 $('#case').addEventListener('change', e => openCase(e.target.value));
+$('#set').addEventListener('change', e => openSet(e.target.value));
 $('#prev').addEventListener('click', () => step(-1));
 $('#next').addEventListener('click', () => step(1));
 
-try { cases = await getJSON('/api/cases'); } catch {}
+let sets = [];
+try { sets = await getJSON('/api/sets'); } catch {}
+if (!sets.includes(views.case.S.set)) views.case.S.set = sets[0] ?? '';
+$('#set').innerHTML = sets.map(s => `<option value="${esc(s)}" ${s === views.case.S.set ? 'selected' : ''}>${esc(s)}</option>`).join('');
+$('#set').hidden = sets.length < 2;
+try { cases = await getJSON('/api/cases' + setQ()); } catch {}
 if (!cases.includes(views.case.S.case)) views.case.S.case = cases[0] ?? '';
-$('#case').innerHTML = cases.map(c => `<option value="${esc(c)}" ${c === views.case.S.case ? 'selected' : ''}>${esc(c)}</option>`).join('');
+listCases();
 $('.tab[data-view=case]').hidden = !cases.length;
 if (!cases.length) V = views.onto;
 show(); poll();

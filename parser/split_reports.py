@@ -4,7 +4,8 @@
     LLM_API_KEY=... python parser/split_reports.py DATA OUT [--limit N] [--jobs 8]
 
 DATA is the ToothFairy4 folder or one case folder in it. Each <case>/reports_en/*.txt goes to the LLM on its own
-(report_parser.ask), which goes through it sentence by sentence, copying each, and splits each sentence into its
+(report_parser.ask), with the Italian original it was translated from (reports_it/, same name) to check the
+translation against. The LLM goes through the English report sentence by sentence, copying each, and splits each sentence into its
 findings: one phrase per object (a missing tooth, a crown, a bridge...), understandable without the report
 (PROMPT). They are written with the reports to OUT/<case>.json:
 {"reports": [{"file", "text", "sentences": [{"sentence", "findings": [phrase, ...]}]}]}.
@@ -24,14 +25,15 @@ from pathlib import Path
 
 from report_parser import SHOW, ask, norm, stated
 
-SCHEMA = {"type": "object", "required": ["sentences"], "properties": {"sentences": {"type": "array", "items": {
-    "type": "object", "required": ["sentence", "findings"],
+SCHEMA = {"type": "object", "required": ["sentences"], "additionalProperties": False, "properties": {"sentences": {
+    "type": "array", "items": {"type": "object", "required": ["sentence", "findings"], "additionalProperties": False,
     "properties": {"sentence": {"type": "string"}, "findings": {"type": "array", "items": {"type": "string"}}}}}}}
 
-PROMPT = """You split a dental CBCT radiology report into its findings, as JSON.
+PROMPT = """You split a dental CBCT radiology report into its findings, as JSON. You get its English translation \
+and the Italian original it was translated from.
 
-Go through the report sentence by sentence, leaving none out. For each sentence give:
-- "sentence": the sentence, copied character for character. When a finding is told over several sentences, copy \
+Go through the English report sentence by sentence, leaving none out. For each sentence give:
+- "sentence": the sentence, copied character for character from the English report. When a finding is told over several sentences, copy \
 them all into one "sentence".
 - "findings": the findings it states, one short phrase each, that can be understood without the report:
   - One phrase per object, with all the report says about it: a missing tooth, a crown, an implant, a post, a \
@@ -51,6 +53,8 @@ region.").
 hedges ("probable", "likely", "compatible with"), on every finding they cover.
   - Leave out what the scan includes or misses, image quality and advice: a sentence with only these gets no \
 findings.
+  - Write the findings in English. The translation can be wrong (a tooth number, a tooth called missing that is \
+present, a side): where it disagrees with the Italian, the findings follow the Italian.
 
 For example, the report
 Mandible: absence of e.d. 46-47. Implant in 36 with a prosthetic crown. Maxilla not included in the scan.
@@ -60,7 +64,10 @@ gives
  {{"sentence": "Implant in 36 with a prosthetic crown.", "findings": ["Implant in position 36.", "Prosthetic crown on the implant in position 36."]}},
  {{"sentence": "Maxilla not included in the scan.", "findings": []}}]}}
 
-The report:
+The Italian original:
+{italian}
+
+The English translation:
 {report}"""
 
 
@@ -68,9 +75,9 @@ def warn(msg):
     print(msg, file=sys.stderr)
 
 
-def split_report(name, text):
+def split_report(name, text, italian):
     """({"file", "text", "sentences"}, tokens the LLM generated) of one report, warning about what looks wrong."""
-    answer, tokens = ask(PROMPT.format(report=text.strip()), SCHEMA)
+    answer, tokens = ask(PROMPT.format(report=text.strip(), italian=italian.strip()), SCHEMA)
     said = [norm(s["sentence"]) for s in answer["sentences"]]
     for s in answer["sentences"]:
         if norm(s["sentence"]) not in norm(text):  # step 2 drops its findings: no quote found
@@ -86,7 +93,7 @@ def split_report(name, text):
 
 def split(case_dir):
     """({"reports": [...]}, tokens the LLM generated) of one case folder: its English reports split into findings."""
-    done = [split_report(f"{case_dir.name}/reports_en/{p.name}", p.read_text())
+    done = [split_report(f"{case_dir.name}/reports_en/{p.name}", p.read_text(), (p.parent.parent / "reports_it" / p.name).read_text())
             for p in sorted((case_dir / "reports_en").glob("*.txt"))]
     return {"reports": [r for r, _ in done]}, sum(n for _, n in done)
 
@@ -110,7 +117,7 @@ def main(argv=None):
     if a.jobs < 1:
         ap.error("--jobs must be at least 1")
     if not os.environ.get("LLM_API_KEY"):
-        ap.error("set LLM_API_KEY to the API key of the LLM endpoint")
+        ap.error("set LLM_API_KEY to an Anthropic API key")
     dirs = cases(a.data)[:a.limit]
     if not dirs:
         ap.error(f"no <case>/reports_en/*.txt under {a.data}")
