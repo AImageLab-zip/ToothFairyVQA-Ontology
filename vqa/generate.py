@@ -24,6 +24,7 @@ import sys
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from itertools import combinations
+from multiprocessing import Pool
 from pathlib import Path
 
 import yaml
@@ -37,8 +38,9 @@ HERE = Path(__file__).resolve().parent
 MASK_CLASSES = {TF.Implant, TF.Crown, TF.Bridge}  # finding classes of the mask (parser/mask_parser.py RESTORATIONS)
 REPORT_CLASSES = {TF.ToothAbsence, TF.Crown, TF.Bridge, TF.PostAndCore, TF.RemovableProsthesis,  # report_parser.TYPES
                   TF.OrthodonticAppliance, TF.Implant, TF.Filling, TF.EndodonticTreatment, TF.Caries,
-                  TF.PeriapicalLesion, TF.SinusPathology, TF.HealingAbutment}  # canal and condyle findings aside:
-# they describe a structure, they are not objects that are there or not
+                  TF.PeriapicalLesion, TF.SinusPathology, TF.HealingAbutment, TF.RootResidue}
+# not here: canal, condyle and tooth development findings, which describe a structure (not objects there or not);
+# post-extraction sockets, a kind of absence; jaw atrophies and pathological lesions (presence not decided)
 JOINT = MASK_CLASSES & REPORT_CLASSES  # closed world together: crown, bridge, implant (D2, decided 2026-10-27)
 REPORT_ONLY = REPORT_CLASSES - MASK_CLASSES - {TF.ToothAbsence}  # closed world for presence only (D2, 2026-10-27)
 FIXED = (":Crown", ":Bridge", ":Implant")  # the restorations of JOINT, as a program's class choice
@@ -46,8 +48,22 @@ TOOTH_FINDINGS = [TF.Filling, TF.EndodonticTreatment, TF.Caries, TF.PeriapicalLe
 QUALITY = {"adequate": "filled to the apex", "underfilled": "filled short of the apex",
            "overfilled": "filled beyond the apex"}  # :treatmentQuality of an endodontic treatment
 POSITION = {"lingual": "on the lingual side", "central": "in the centre", "buccal": "on the buccal side"}  # :canalPosition
-DEPTH = {"superficial": "close to the alveolar crest", "apical": "deep, well below the root apices"}  # :canalDepth
-DENSITY = {"radiolucent": "radiolucent (dark)", "radiopaque": "radiopaque (bright)"}  # :radiodensity
+# (S14.2); S14.1 asks the five values of the reports, in order from the tongue to the cheek (ordinal)
+POSITION5 = ["lingual", "centrolingual", "central", "centrobuccal", "buccal"]
+DEPTH = {"superficial": "close to the alveolar crest", "apical": "deep, below the root apices"}  # :canalDepth
+DENSITY = ["radiolucent", "radiopaque", "mixed"]  # :radiodensity
+# Choice questions are asked in open form (user, 2026-10-30): the text names no options, the record keeps them in
+# "options" (for a multiple-choice evaluation) and the answer is one of them. Comparisons still name the two things
+# they compare. Rare: kept as rare cases however few (user, 2026-10-30); records carry "rare": true.
+RARE = {"S13.9", "S13.10", "S14.6", "S15.4", "S15.5", "S16.5"}
+RELATION_MM, APART_MM = 1.0, 2.0  # tooth-canal distance: in close relationship (the reports' "contact" and "close",
+# median 0.42 and 0.52 mm over 72 and 318 statements) / not (their "no contact", median 2.98 mm over 29); in between
+# not asked (user, 2026-10-30)
+CLOSER_MM = 1.0  # S14.7: two teeth's distances to the canal must differ by this much
+ORIENTATION = {"vertical": "upright", "mesioangular": "tilted mesially", "distoangular": "tilted distally",
+               "horizontal": "horizontal", "inverted": "inverted"}  # :toothOrientation along the arch (Winter)
+SEVERITY = ["mild", "moderate", "severe"]  # ordinal
+CAWOOD = ["class I", "class II", "class III", "class IV", "class V", "class VI"]  # Cawood-Howell, ordinal
 MARGIN = {"volume": 0.15, "ratio": 0.15, "mm": 3.0}  # S2-5, open: provisional values, to be decided
 REGIONS = {"quadrant1": "upper right quadrant", "quadrant2": "upper left quadrant", "quadrant3": "lower left quadrant",
            "quadrant4": "lower right quadrant", "jawUpper": "upper jaw", "jawLower": "lower jaw"}
@@ -60,6 +76,20 @@ STRUCTURES = [TF.AlveolarCanal, TF.IncisiveCanal, TF.LingualCanal, TF.MaxillaryS
 RELATIONS = {"mesial": "the tooth mesial to tooth {fdi}", "distal": "the tooth distal to tooth {fdi}",
              "antagonist": "the opposing tooth of tooth {fdi}", "contralateral": "the contralateral tooth of tooth {fdi}"}
 ROLES = {"at": "is at", "supportedBy": "is supported by", "replaces": "replaces"}  # finding described by a tooth
+
+
+class Text(str):
+    """A question's text that remembers the template and slot values it was made from, so the rephrasing step can
+    put the same values in another wording. Records keep them as "frame" and "slots"."""
+
+    def __new__(cls, frame, **slots):
+        t = super().__new__(cls, frame.format(**slots))
+        t.frame, t.slots = frame, slots
+        return t
+
+
+def T(frame, **slots):
+    return Text(frame, **slots)
 
 
 @dataclass
@@ -151,6 +181,10 @@ class Ctx:
         return self.scanned(region) and not self.warnings(region)
 
     def scanned(self, region):
+        """The region is in the scan: its jawbone is segmented; in a case without a mask (the A series) both jaws
+        are (their field of view always holds both, user 2026-10-31)."""
+        if self.mask is None:
+            return True
         jaw = "upper" if region in ("quadrant1", "quadrant2", "jawUpper") else "lower"
         return bool(self.run([("select", ":Jawbone"), ("filter", "jaw", jaw), ("query", "box")]))
 
@@ -224,7 +258,7 @@ def s1_1(c):
         if v is None:
             continue
         for pol in ("present", "missing"):
-            yield Q("S1.1", f"Is tooth {fdi} {pol}?", "yes" if v == (pol == "present") else "no", [P_status(fdi)],
+            yield Q("S1.1", T('Is tooth {fdi} {polarity}?', fdi=fdi, polarity=pol), "yes" if v == (pol == "present") else "no", [P_status(fdi)],
                     f"status == {'present' if pol == 'present' else 'absent'}", [c.teeth[fdi]],
                     {"fdi": fdi, "polarity": pol})
 
@@ -242,14 +276,14 @@ def s1_2(c):
         for pol, st in (("present", "present"), ("missing", "absent")):
             p = P_region(c.region(r), st)
             rows = c.run(p)
-            yield Q("S1.2", f"Which teeth are {pol} in the {REGIONS[r]}?", sorted(int(x["fdi"]) for x in rows), [p],
+            yield Q("S1.2", T('Which teeth are {polarity} in the {region}?', polarity=pol, region=REGIONS[r]), sorted(int(x["fdi"]) for x in rows), [p],
                     "set(fdi)", [c.teeth[f] for f in c.slots(r)], {"region": r, "polarity": pol})
 
 
 @schema("S1.3")
 def s1_3(c):
     for q in s1_2(c):
-        yield Q("S1.3", q.question.replace("Which teeth are", "How many teeth are"), len(q.answer), q.programs,
+        yield Q("S1.3", T(q.question.frame.replace("Which teeth are", "How many teeth are"), **q.question.slots), len(q.answer), q.programs,
                 "count", q.evidence, q.params)
 
 
@@ -267,7 +301,7 @@ def s1_4(c):
                 if v is None:
                     continue
                 known = [c.teeth[f] for f, x in ((a, va), (b, vb)) if x is not None]
-                yield Q("S1.4", text.format(a=a, b=b), "yes" if v else "no", [P_status(a), P_status(b)],
+                yield Q("S1.4", T(text.replace("{a}", "{fdi1}").replace("{b}", "{fdi2}"), fdi1=a, fdi2=b), "yes" if v else "no", [P_status(a), P_status(b)],
                         f"{op.lower()}(status(a) == present, status(b) == present)  # Kleene", known,
                         {"fdi1": a, "fdi2": b, "op": op})
 
@@ -283,7 +317,7 @@ def s1_5(c):
             n1, n2 = len(c.run(p1)), len(c.run(p2))
             opts = [f"the {REGIONS[r1]}", f"the {REGIONS[r2]}", "the same number"]
             ans = opts[0] if n1 > n2 else opts[1] if n2 > n1 else opts[2]
-            yield Q("S1.5", f"Are more teeth {pol} in the {REGIONS[r1]} or in the {REGIONS[r2]}, or the same number?",
+            yield Q("S1.5", T('Are more teeth {polarity} in the {region1} or in the {region2}, or the same number?', polarity=pol, region1=REGIONS[r1], region2=REGIONS[r2]),
                     ans, [p1, p2], "compare(count, count)", [c.teeth[f] for f in c.slots(r1) + c.slots(r2)],
                     {"region1": r1, "region2": r2, "polarity": pol}, options=opts)
 
@@ -299,7 +333,7 @@ def s1_6(c):
             ev, ans = [c.teeth[f] for f in st], "yes"
         else:
             continue
-        yield Q("S1.6", f"Is the {REGIONS[j]} edentulous?", ans, [p], "all(status == absent)", ev, {"jaw": j})
+        yield Q("S1.6", T('Is the {region} edentulous?', region=REGIONS[j]), ans, [p], "all(status == absent)", ev, {"jaw": j})
 
 
 # ---- F2 tooth type ---------------------------------------------------------------------------------------------
@@ -315,7 +349,7 @@ def s2_1(c):
             p = P_region(c.region(r), extra=[type_filter(k)])
             st = {int(x["fdi"]): str(x["status"]) for x in c.run(p)}
             if st and all(s != "unknown" for s in st.values()):
-                yield Q("S2.1", f"How many {k}s are present in the {REGIONS[r]}?",
+                yield Q("S2.1", T('How many {tooth_types} are present in the {region}?', tooth_types=k + "s", region=REGIONS[r]),
                         sum(s == "present" for s in st.values()), [p], "count(status == present)",
                         [c.teeth[f] for f in st], {"region": r, "toothType": k})
 
@@ -333,7 +367,7 @@ def s2_2(c):
                 ev, ans = [c.teeth[f] for f in st], "no"
             else:
                 continue
-            yield Q("S2.2", f"Are there any {k}s in the {REGIONS[r]}?", ans, [p], "exist(status == present)", ev,
+            yield Q("S2.2", T('Are there any {tooth_types} in the {region}?', tooth_types=k + "s", region=REGIONS[r]), ans, [p], "exist(status == present)", ev,
                     {"region": r, "toothType": k})
 
 
@@ -359,7 +393,7 @@ def s2_3(c):
         p = [("select", ":Tooth"), ("filter", "box", Literal(b)), ("query", "toothType")]
         rows = c.run(p)
         if len(rows) == 1:
-            yield Q("S2.3", "What type of tooth is in the box?", str(rows[0]["toothType"]), [p], "unique query",
+            yield Q("S2.3", T("What type of tooth is in the box?"), str(rows[0]["toothType"]), [p], "unique query",
                     [t], box=box_list(b), options=TOOTH_TYPES[:4])
 
 
@@ -372,7 +406,7 @@ def s3_1(c):
         p = [("select", ":Pulp"), ("filter", "fdi", fdi), ("query", "box")]
         rows = c.run(p)
         if len(rows) == 1:
-            yield Q("S3.1", f"Locate the pulp of tooth {fdi}.", box_list(rows[0]["box"]), [p], "unique box", [pulp],
+            yield Q("S3.1", T('Locate the pulp of tooth {fdi}.', fdi=fdi), box_list(rows[0]["box"]), [p], "unique box", [pulp],
                     {"fdi": fdi})
 
 
@@ -382,18 +416,20 @@ def s3_2(c):
         p = [("select", ":Pulp"), ("filter", "box", Literal(b)), ("query", "fdi")]
         rows = c.run(p)
         if len(rows) == 1:
-            yield Q("S3.2", "Which tooth does the pulp in the box belong to?", int(rows[0]["fdi"]), [p],
+            yield Q("S3.2", T("Which tooth does the pulp in the box belong to?"), int(rows[0]["fdi"]), [p],
                     "unique query", [pulp], box=box_list(b))
 
 
 def ratio_pairs(c):
     """Contralateral pairs: teeth of one type, so that which is larger is not knowledge of anatomy (an upper
     central incisor is larger than its lower antagonist in every mouth)."""
+    pairs = set()
     for rel in (VQA.contralateral,):
         for a, b in c.g.subject_objects(rel):
             fa, fb = (int(c.g.value(c.g.value(t, TF.hasPosition), TF.fdiNumber)) for t in (a, b))
             if fa < fb:
-                yield fa, fb
+                pairs.add((fa, fb))
+    yield from sorted(pairs)  # the graph's order changes from run to run, and with it the question ids
 
 
 @schema("S3.3")
@@ -406,7 +442,7 @@ def s3_3(c):
         va, vb = float(ra[0]["pulpToothRatio"]), float(rb[0]["pulpToothRatio"])
         if abs(va - vb) <= MARGIN["ratio"] * max(va, vb):
             continue
-        yield Q("S3.3", f"Which tooth has the larger pulp relative to its size, {a} or {b}?",
+        yield Q("S3.3", T('Which tooth has the larger pulp relative to its size, {tooth1} or {tooth2}?', tooth1=a, tooth2=b),
                 f"tooth {a}" if va > vb else f"tooth {b}", [pa, pb], f"compare(a, b, margin={MARGIN['ratio']})",
                 [c.teeth[a], c.teeth[b]], {"fdi1": a, "fdi2": b}, options=[f"tooth {a}", f"tooth {b}"])
 
@@ -437,7 +473,7 @@ def s4_1(c):
             p = [("select", cls), structure_filter(c, node), ("query", "box")]
             rows = c.run(p)
             if len(rows) == 1:
-                yield Q("S4.1", f"Locate the {structure_name(c, node)}.", box_list(rows[0]["box"]), [p], "unique box",
+                yield Q("S4.1", T('Locate the {structure}.', structure=structure_name(c, node)), box_list(rows[0]["box"]), [p], "unique box",
                         [node], {"structClass": c.label(cls), "side": str(p[1][2])})
 
 
@@ -448,7 +484,7 @@ def s4_2(c):
             p = [("select", ":AnatomicalStructure"), ("filter", "box", Literal(b)), ("query", "class")]
             rows = c.run(p)
             if len(rows) == 1:
-                yield Q("S4.2", "Which anatomical structure is in the box?", structure_name(c, node), [p],
+                yield Q("S4.2", T("Which anatomical structure is in the box?"), structure_name(c, node), [p],
                         "unique query(class, side)", [node], box=box_list(b))
 
 
@@ -463,7 +499,7 @@ def s4_3(c):
         if abs(vl - vr) <= MARGIN["volume"] * max(vl, vr):
             continue
         name = c.label(cls)
-        yield Q("S4.3", f"Which is larger, the left or the right {name}?", "left" if vl > vr else "right",
+        yield Q("S4.3", T('Which is larger, the left or the right {structure}?', structure=name), "left" if vl > vr else "right",
                 list(ps.values()), f"compare(volume, margin={MARGIN['volume']})",
                 [rows["left"][0]["x0"], rows["right"][0]["x0"]], {"pairClass": name}, options=["left", "right"])
 
@@ -491,7 +527,7 @@ def s5_1(c):
                 ans, ev = "no", [c.teeth[f] for f in c.slots(r)]
             else:
                 continue
-            yield Q("S5.1", f"Is there any {c.label(cls)} in the {REGIONS[r]}?", ans, [p],
+            yield Q("S5.1", T('Is there any {finding} in the {region}?', finding=c.label(cls), region=REGIONS[r]), ans, [p],
                     "exist" + ("" if ans == "yes" else "  # D2: closed world for presence"), ev,
                     {"findingClass": c.label(cls), "region": r})
 
@@ -513,7 +549,7 @@ def fixed_labels(c):
 @schema("S5.2")
 def s5_2(c):
     for fdi, f, cls, p in fixed_at(c):
-        yield Q("S5.2", f"Which fixed restoration is at tooth {fdi}: a crown, a bridge or an implant?", c.label(cls), [p],
+        yield Q("S5.2", T('Which fixed restoration is at tooth {fdi}?', fdi=fdi), c.label(cls), [p],
                 "unique query(class)  # D2: mask + reports complete", [f], {"fdi": fdi}, options=fixed_labels(c))
 
 
@@ -523,7 +559,7 @@ def s5_3(c):
         for d in [x for x in fixed_labels(c) if x != c.label(cls)]:
             opts = [c.label(cls), d]
             c.rng("S5.3", fdi, d).shuffle(opts)
-            yield Q("S5.3", f"Is the fixed restoration at tooth {fdi} {an(opts[0])} or {an(opts[1])}?", c.label(cls),
+            yield Q("S5.3", T('Is the fixed restoration at tooth {fdi} {a_option1} or {a_option2}?', fdi=fdi, a_option1=an(opts[0]), a_option2=an(opts[1])), c.label(cls),
                     [p], "unique query(class)  # D2: mask + reports complete", [f], {"fdi": fdi, "distractor": d},
                     options=opts)
 
@@ -538,14 +574,14 @@ def s5_4(c):
     for role, text in ROLES.items():
         for fdi, f, cls, p in fixed_at(c, role):
             for asked, ans in pair((role, fdi), cls):
-                yield Q("S5.4", f"Is the fixed restoration that {text} tooth {fdi} {an(asked)}?", ans, [p],
+                yield Q("S5.4", T('Is the fixed restoration that {role} tooth {fdi} {a_class}?', role=text, fdi=fdi, a_class=an(asked)), ans, [p],
                         f"unique query(class) == {asked}  # exclusive", [f], {"fdi": fdi, "role": role, "class": asked})
     for f, b in boxes(c, FIXED):
         p = [("select", FIXED), ("filter", "box", Literal(b)), ("query", "class")]
         rows = c.run(p)
         if len(rows) == 1:
             for asked, ans in pair((b,), URIRef(rows[0]["class"])):
-                yield Q("S5.4", f"Is the restoration in the box {an(asked)}?", ans, [p],
+                yield Q("S5.4", T('Is the restoration in the box {a_class}?', a_class=an(asked)), ans, [p],
                         f"unique query(class) == {asked}  # exclusive", [f], {"class": asked}, box=box_list(b))
 
 
@@ -575,7 +611,8 @@ def s6_1(c):
                 p = [("select", cls)] + ([step] if step else []) + [("relate", role), ("query", "fdi")]
                 rows = c.run(p)
                 if rows and len({r["x0"] for r in rows}) == 1:
-                    yield Q("S6.1", text.format(c=c.label(cls), d=d).replace("  ", " ").replace(" ?", "?"),
+                    yield Q("S6.1", T(text.replace("{c}", "{finding}").replace("{d}", "{description}" if d else "").replace("  ", " ")
+                              .replace(" ?", "?"), finding=c.label(cls), **({"description": d} if d else {})),
                             sorted(int(r["fdi"]) for r in rows), [p], "unique query(fdi)", [f],
                             {"findingClass": c.label(cls), "role": role}, box=b)
 
@@ -597,7 +634,8 @@ def s6_2(c):
                     continue
                 v = next(iter(vals))
                 ans = opts[int(v) - 1] if kind == "quadrant" else v
-                yield Q("S6.2", f"{'On' if kind == 'side' else 'In'} which {kind} is the {c.label(cls)} {d}?".replace(" ?", "?"),
+                yield Q("S6.2", T(f"{'On' if kind == 'side' else 'In'} which {kind} is the {{finding}}" + (" {description}" if d else "") + "?",
+                          finding=c.label(cls), **({"description": d} if d else {})),
                         ans if kind != "jaw" else f"{ans} jaw", [p], f"unique query({attr})", [f],
                         {"findingClass": c.label(cls), "regionKind": kind}, box=b,
                         options=[o + " jaw" if kind == "jaw" else o for o in opts])
@@ -611,7 +649,7 @@ def s6_3(c):
                 continue
             p = in_region(cls, c.region(r)) + [("query", "fdi")]
             rows = c.run(p)
-            yield Q("S6.3", f"Which teeth have {an(c.label(cls))} in the {REGIONS[r]}?",
+            yield Q("S6.3", T('Which teeth have {a_finding} in the {region}?', a_finding=an(c.label(cls)), region=REGIONS[r]),
                     sorted({int(x["fdi"]) for x in rows}), [p], "set(fdi)  # D2: mask + reports complete",
                     sorted({x["x0"] for x in rows}) or [c.teeth[f] for f in c.slots(r)],
                     {"findingClass": c.label(cls), "region": r})
@@ -629,7 +667,8 @@ def s6_4(c):
                 continue
             q = next(iter(vals))
             for i, name in enumerate(names, 1):
-                yield Q("S6.4", f"Is the {c.label(cls)} {d} in the {name}?".replace("  ", " "),
+                yield Q("S6.4", T("Is the {finding}" + (" {description}" if d else "") + " in the {region}?", finding=c.label(cls), region=name,
+                          **({"description": d} if d else {})),
                         "yes" if i == q else "no", [p], f"unique query(quadrant) == {i}  # exclusive", [f],
                         {"findingClass": c.label(cls), "quadrant": i}, box=b)
 
@@ -644,7 +683,7 @@ def s7_1(c):
                 continue
             p = in_region(cls, c.region(r))
             found = sorted({x["x0"] for x in c.run(p)})
-            yield Q("S7.1", f"How many {plural(c.label(cls))} are in the {REGIONS[r]}?", len(found), [p],
+            yield Q("S7.1", T('How many {findings} are in the {region}?', findings=plural(c.label(cls)), region=REGIONS[r]), len(found), [p],
                     "count(x0)  # D2: mask + reports complete", found or [c.teeth[f] for f in c.slots(r)],
                     {"findingClass": c.label(cls), "region": r})
 
@@ -669,7 +708,7 @@ def s8_1(c):
         p = [("select", ":Bridge"), step, ("relate", ":supportTooth"), ("query", "fdi")]
         rows = c.run(p)
         if rows:
-            yield Q("S8.1", f"Which teeth support the bridge replacing tooth {fdi}?", sorted(int(r["fdi"]) for r in rows),
+            yield Q("S8.1", T('Which teeth support the bridge replacing tooth {fdi}?', fdi=fdi), sorted(int(r["fdi"]) for r in rows),
                     [p], "unique query(fdi)", [b], {"fdi": fdi})
 
 
@@ -679,7 +718,7 @@ def s8_2(c):
         p = [("select", ":Bridge"), step, ("relate", ":replacesTooth"), ("query", "fdi")]
         rows = c.run(p)
         if rows:
-            yield Q("S8.2", f"How many teeth does the bridge supported by tooth {fdi} replace?", len(rows), [p],
+            yield Q("S8.2", T('How many teeth does the bridge supported by tooth {fdi} replace?', fdi=fdi), len(rows), [p],
                     "unique count", [b], {"fdi": fdi})
 
 
@@ -689,7 +728,7 @@ def s8_3(c):
         p = [("select", ":Bridge"), step, ("query", "cantilever")]
         rows = c.run(p)
         if len(rows) == 1:
-            yield Q("S8.3", f"Is the bridge supported by tooth {fdi} a cantilever bridge?",
+            yield Q("S8.3", T('Is the bridge supported by tooth {fdi} a cantilever bridge?', fdi=fdi),
                     "yes" if rows[0]["cantilever"].toPython() else "no", [p], "unique query(cantilever)", [b],
                     {"fdi": fdi})
 
@@ -714,7 +753,7 @@ def s8_4(c):
     for fdi, f, p, imp in crowns(c):
         if imp is not None:
             ev = [f] + ([] if imp else [c.teeth[fdi]])
-            yield Q("S8.4", f"Is the crown at tooth {fdi} supported by an implant or by a natural tooth?",
+            yield Q("S8.4", T('Is the crown at tooth {fdi} supported by an implant or by a natural tooth?', fdi=fdi),
                     opts[0] if imp else opts[1], [p] + ([] if imp else [P_status(fdi)]),
                     "onImplant ? implant : (status == present ? natural)", ev, {"fdi": fdi}, options=opts)
 
@@ -723,7 +762,7 @@ def s8_4(c):
 def s8_4b(c):
     for fdi, f, p, imp in crowns(c):
         if imp is not None:
-            yield Q("S8.4b", f"Is the crown at tooth {fdi} supported by an implant?", "yes" if imp else "no",
+            yield Q("S8.4b", T('Is the crown at tooth {fdi} supported by an implant?', fdi=fdi), "yes" if imp else "no",
                     [p] + ([] if imp else [P_status(fdi)]), "onImplant  # exclusive: natural tooth present",
                     [f] + ([] if imp else [c.teeth[fdi]]), {"fdi": fdi})
 
@@ -744,7 +783,7 @@ def s8_5(c):
             ans, ev = "no", list(imps)
         else:
             continue
-        yield Q("S8.5", f"Does the implant replacing tooth {fdi} carry a crown?", ans, [p],
+        yield Q("S8.5", T('Does the implant replacing tooth {fdi} carry a crown?', fdi=fdi), ans, [p],
                 "exist" + ("" if ans == "yes" else "  # D2: mask + reports complete"), ev, {"fdi": fdi})
 
 
@@ -765,8 +804,7 @@ def s8_6(c):
         if not (c.charted(r) and c.is_complete(FIXED, r)):
             continue
         out, p, ev = replaced(c, r)
-        yield Q("S8.6", f"Which missing teeth in the {REGIONS[r]} have been replaced by an implant or a bridge, and by "
-                        "what?",
+        yield Q("S8.6", T('Which missing teeth in the {region} have been replaced by an implant or a bridge, and by what?', region=REGIONS[r]),
                 [[f, sorted(v)] for f, v in sorted(out.items())], [p], "set(fdi, class)  # D2: mask + reports complete",
                 ev or [c.teeth[f] for f in c.slots(r)], {"region": r})
 
@@ -779,7 +817,7 @@ def s8_7(c):
         out, p, ev = replaced(c, r)
         missing = P_region(c.region(r), "absent")
         ans = sorted({int(x["fdi"]) for x in c.run(missing)} - set(out))
-        yield Q("S8.7", f"Which missing teeth in the {REGIONS[r]} have not been replaced by an implant or a bridge?", ans, [missing, p],
+        yield Q("S8.7", T('Which missing teeth in the {region} have not been replaced by an implant or a bridge?', region=REGIONS[r]), ans, [missing, p],
                 "diff(set(fdi), replaced)  # D2: mask + reports complete", [c.teeth[f] for f in c.slots(r)], {"region": r})
 
 
@@ -793,7 +831,7 @@ def s9_1(c):
             rows = c.run(p)
             if len(rows) != 1 or str(rows[0]["status"]) == "unknown":
                 continue
-            yield Q("S9.1", f"Is {text.format(fdi=fdi)} present?", "yes" if str(rows[0]["status"]) == "present" else "no",
+            yield Q("S9.1", T(f"Is {text} present?", fdi=fdi), "yes" if str(rows[0]["status"]) == "present" else "no",
                     [p], "status == present", [rows[0]["x1"]], {"fdi": fdi, "relation": rel})
 
 
@@ -805,8 +843,7 @@ def s9_2(c):
         p = [("select", "vqa:EdentulousSpan"), ("filter", "inJaw", c.region(j)), ("query", "fromSlot"),
              ("query", "toSlot")]
         spans = sorted(sorted([int(r["fromSlot"]), int(r["toSlot"])]) for r in c.run(p))
-        yield Q("S9.2", f"Where are the edentulous spans in the {REGIONS[j]}? Give the first and last missing tooth "
-                        "of each.", spans, [p], "set(fromSlot, toSlot)", [c.teeth[f] for f in c.slots(j)], {"region": j})
+        yield Q("S9.2", T('Where are the edentulous spans in the {region}? Give the first and last missing tooth of each.', region=REGIONS[j]), spans, [p], "set(fromSlot, toSlot)", [c.teeth[f] for f in c.slots(j)], {"region": j})
 
 
 @schema("S9.3")
@@ -823,7 +860,7 @@ def s9_3(c):
                 ans, ev = "yes", [c.teeth[end], c.teeth[min(f for f, s in st.items() if s == "present")]]
             else:
                 continue
-            yield Q("S9.3", f"Is there a free-end saddle on the {side} side of the {REGIONS[j]}?", ans, [p],
+            yield Q("S9.3", T('Is there a free-end saddle on the {side} side of the {region}?', side=side, region=REGIONS[j]), ans, [p],
                     f"status({end}) == absent and exist(status == present)", ev, {"jaw": j, "side": side})
 
 
@@ -854,7 +891,7 @@ def s10_1(c):
         va, vb = float(ra[0]["volume"]), float(rb[0]["volume"])
         if abs(va - vb) <= MARGIN["volume"] * max(va, vb):
             continue
-        yield Q("S10.1", f"Which is larger, {na} or {nb}?", na if va > vb else nb, [pa, pb],
+        yield Q("S10.1", T('Which is larger, {object1} or {object2}?', object1=na, object2=nb), na if va > vb else nb, [pa, pb],
                 f"compare(volume, margin={MARGIN['volume']})", [ra[0]["x0"], rb[0]["x0"]], {"A": na, "B": nb},
                 options=[na, nb])
 
@@ -886,7 +923,7 @@ def s10_2(c):
                     if abs(d) <= MARGIN["mm"]:
                         continue
                     other = f"the {side} {c.label(scls)}"
-                    yield Q("S10.2", f"Is {name} {rel} {other}?", "yes" if d > 0 else "no", [pf, ps],
+                    yield Q("S10.2", T('Is {object1} {relation} {object2}?', object1=name, relation=rel, object2=other), "yes" if d > 0 else "no", [pf, ps],
                             f"compare(centroidRAS[{'xyz'[axis]}], margin={MARGIN['mm']} mm)",
                             [f, rs[0]["x0"]], {"A": name, "B": other, "relation": rel})
 
@@ -899,12 +936,12 @@ def s11_1(c):
         fdi = int(c.g.value(c.g.value(t, TF.hasPosition), TF.fdiNumber))
         p = [("select", ":Tooth"), ("filter", "fdi", fdi), ("query", "box")]
         if c.status.get(fdi) == "present" and len(c.run(p)) == 1:
-            yield Q("S11.1", f"Locate tooth {fdi}.", box_list(b), [p], "unique box", [t], {"description": f"tooth {fdi}"})
+            yield Q("S11.1", T('Locate tooth {fdi}.', fdi=fdi), box_list(b), [p], "unique box", [t], {"description": f"tooth {fdi}"})
     for f, cls, step, name in mask_restorations(c):
         p = [("select", cls), step, ("query", "box")]
         rows = c.run(p)
         if len(rows) == 1:
-            yield Q("S11.1", f"Locate {name}.", box_list(rows[0]["box"]), [p], "unique box", [f],
+            yield Q("S11.1", T('Locate {structure}.', structure=name), box_list(rows[0]["box"]), [p], "unique box", [f],
                     {"description": name})
 
 
@@ -926,7 +963,7 @@ def s11_2(c):
             ans = f"tooth {int(rows[0]['fdi'])}"
         else:
             ans = c.label(cls)
-        yield Q("S11.2", "What is in the box?", ans, [p], "unique query(class, fdi)", [n], box=box_list(b))
+        yield Q("S11.2", T("What is in the box?"), ans, [p], "unique query(class, fdi)", [n], box=box_list(b))
 
 
 # ---- F13 treatments and pathologies (reports) ---------------------------------------------------------------
@@ -964,7 +1001,7 @@ def s13_1(c):
         for cls in tooth_findings(c):
             v, ev, p = has(c, cls, fdi)
             if v is not None:
-                yield Q("S13.1", f"Does tooth {fdi} have {art(c.label(cls))}?", "yes" if v else "no", [p], note(v), ev,
+                yield Q("S13.1", T('Does tooth {fdi} have {a_finding}?', fdi=fdi, a_finding=art(c.label(cls))), "yes" if v else "no", [p], note(v), ev,
                         {"fdi": fdi, "toothFinding": c.label(cls)})
 
 
@@ -980,7 +1017,7 @@ def s13_2(c):
         for cls in tooth_findings(c):
             v, ev, p = has(c, cls, fdi)
             if v is not None:
-                yield Q("S13.2", f"Does the tooth in the box have {art(c.label(cls))}?", "yes" if v else "no", [pt, p],
+                yield Q("S13.2", T('Does the tooth in the box have {a_finding}?', a_finding=art(c.label(cls))), "yes" if v else "no", [pt, p],
                         "unique query(fdi) -> " + note(v), [t] + ev, {"toothFinding": c.label(cls)}, box=box_list(b))
 
 
@@ -999,7 +1036,7 @@ def endo_quality(c):
 def s13_3(c):
     for fdi, f, q, p in endo_quality(c):
         if q in QUALITY:
-            yield Q("S13.3", f"Are the root canals of tooth {fdi} filled to the apex, short of it, or beyond it?",
+            yield Q("S13.3", T('How far are the root canals of tooth {fdi} filled, with respect to the apex?', fdi=fdi),
                     QUALITY[q], [p], "unique query(treatmentQuality)", [f], {"fdi": fdi}, options=list(QUALITY.values()))
 
 
@@ -1013,7 +1050,7 @@ def s13_4(c):
                 ans = "no"
             else:
                 continue
-            yield Q("S13.4", f"Are the root canals of tooth {fdi} {text}?", ans, [p],
+            yield Q("S13.4", T('Are the root canals of tooth {fdi} {quality}?', fdi=fdi, quality=text), ans, [p],
                     f"unique query(treatmentQuality) == {asked}  # exclusive", [f], {"fdi": fdi, "quality": asked})
 
 
@@ -1035,7 +1072,7 @@ def s13_5(c):
             ans, ev = "no", [sinus[0]["x0"]]
         else:
             continue
-        yield Q("S13.5", f"Does the {side} maxillary sinus show a pathology?", ans, [p], note(ans == "yes"), ev,
+        yield Q("S13.5", T('Does the {side} maxillary sinus show a pathology?', side=side), ans, [p], note(ans == "yes"), ev,
                 {"side": side})
 
 
@@ -1052,7 +1089,7 @@ def s13_6(c):
                 vb, evb, pb = known[b]
                 if b == a or vb is None:
                     continue
-                yield Q("S13.6", f"Does tooth {fdi}, which has {art(c.label(a))}, have {art(c.label(b))}?",
+                yield Q("S13.6", T('Does tooth {fdi}, which has {a_finding1}, have {a_finding2}?', fdi=fdi, a_finding1=art(c.label(a)), a_finding2=art(c.label(b))),
                         "yes" if vb else "no", [known[a][2], pb], "exist(a) and " + note(vb), known[a][1] + evb,
                         {"fdi": fdi, "A": c.label(a), "B": c.label(b)})
 
@@ -1066,9 +1103,9 @@ def s13_7(c):
         p = [("select", ":PeriapicalLesion"), ("filter", "at", fdi), ("query", "radiodensity")]
         rows = c.run(p)
         if len(rows) == 1 and len(c.run(p[:2])) == 1 and str(rows[0]["radiodensity"]) in DENSITY:
-            yield Q("S13.7", f"Does the periapical lesion of tooth {fdi} look radiolucent (dark) or radiopaque "
-                    "(bright)?", DENSITY[str(rows[0]["radiodensity"])], [p], "unique query(radiodensity)",
-                    [rows[0]["x0"]], {"fdi": fdi}, options=list(DENSITY.values()))
+            yield Q("S13.7", T('What is the radiodensity of the periapical lesion of tooth {fdi}?', fdi=fdi),
+                    str(rows[0]["radiodensity"]), [p], "unique query(radiodensity)", [rows[0]["x0"]], {"fdi": fdi},
+                    options=DENSITY)
 
 
 @schema("S13.8")
@@ -1087,7 +1124,7 @@ def s13_8(c):
             ans = "no"
         else:
             continue
-        yield Q("S13.8", f"Is there bone loss around the implant replacing tooth {fdi}?", ans,
+        yield Q("S13.8", T('Is there bone loss around the implant replacing tooth {fdi}?', fdi=fdi), ans,
                 [p + [("query", "periImplantResorption")], p + [("query", "treatmentQuality")]],
                 "query(periImplantResorption) or not query(treatmentQuality) == adequate", [f], {"fdi": fdi})
 
@@ -1111,17 +1148,16 @@ def canal_attr(c, attr, values, fdi=None):
 
 @schema("S14.1")
 def s14_1(c):
-    for side, fs, canal, v, p in canal_attr(c, "canalPosition", POSITION):
-        yield Q("S14.1", f"Across the mandibular body, where does the {side} mandibular canal run: on the lingual side, "
-                "in the centre, or on the buccal side?", POSITION[v], [p], "unique query(canalPosition)", fs + [canal],
-                {"side": side}, options=list(POSITION.values()))
+    for side, fs, canal, v, p in canal_attr(c, "canalPosition", POSITION5):
+        yield Q("S14.1", T('Across the mandibular body, from the tongue side to the cheek side, where does the {side} mandibular canal run?', side=side), v, [p], "unique query(canalPosition)", fs + [canal], {"side": side},
+                options=POSITION5)
 
 
 @schema("S14.2")
 def s14_2(c):
     for side, fs, canal, v, p in canal_attr(c, "canalPosition", POSITION):
         for asked, text in POSITION.items():
-            yield Q("S14.2", f"Does the {side} mandibular canal run {text} of the mandibular body?",
+            yield Q("S14.2", T('Does the {side} mandibular canal run {position} of the mandibular body?', side=side, position=text),
                     "yes" if v == asked else "no", [p], f"unique query(canalPosition) == {asked}  # exclusive",
                     fs + [canal], {"side": side, "position": asked})
 
@@ -1129,8 +1165,8 @@ def s14_2(c):
 @schema("S14.3")
 def s14_3(c):
     for side, fs, canal, v, p in canal_attr(c, "canalDepth", DEPTH):
-        yield Q("S14.3", f"Does the {side} mandibular canal run close to the alveolar crest, or deep, well below the "
-                "root apices?", DEPTH[v], [p], "unique query(canalDepth)", fs + [canal], {"side": side},
+        yield Q("S14.3", T('How deep in the mandibular body does the {side} mandibular canal run?', side=side), DEPTH[v], [p],
+                "unique query(canalDepth)", fs + [canal], {"side": side},
                 options=list(DEPTH.values()))
 
 
@@ -1145,23 +1181,307 @@ def canal_contact(c):
             yield side, fdi, fs, canal, v, p
 
 
-@schema("S14.4")
-def s14_4(c):
-    """Touching: yes for 'contact', no for 'no contact'; 'close' and 'between roots' do not say."""
-    for side, fdi, fs, canal, v, p in canal_contact(c):
-        if v in ("contact", "no contact"):
-            yield Q("S14.4", f"Does the {side} mandibular canal touch the roots of tooth {fdi}?",
-                    "yes" if v == "contact" else "no", [p], "query(canalToothContact) == contact", fs + [canal],
-                    {"side": side, "fdi": fdi})
+# ---- proposed 2026-10-30: tooth-canal distance (mask), root residues, sockets, impacted teeth, jaw atrophy -----
+
+def side_of(fdi):
+    return "right" if fdi // 10 in (1, 4) else "left"
 
 
-@schema("S14.5")
-def s14_5(c):
-    """Close: yes for 'contact', 'close' and 'between roots', no for 'no contact'."""
+def canal_distances(c):
+    """{fdi: (distance mm, finding, program)} of the present lower teeth whose distance to the canal on their side
+    the mask gives, where SHACL flags neither the tooth, the canal nor the measure."""
+    out = {}
+    if (TF.ToothCanalDistance, RDF.type, OWL.Class) not in c.g:
+        return out
+    for fdi in sorted(f for f, st in c.status.items() if st == "present" and f // 10 in (3, 4)):
+        p = [("select", ":ToothCanalDistance"), ("filter", "at", fdi), ("query", "distance")]
+        rows = c.run(p)
+        if len(rows) != 1 or not usable(c, rows[0]["x0"]):
+            continue
+        f = rows[0]["x0"]
+        if any(c.case.flagged(n) for n in c.g.objects(f, TF.aboutStructure)):
+            continue
+        out[fdi] = (float(rows[0]["distance"]), f, p)
+    return out
+
+
+@schema("S10.3")
+def s10_3(c):
+    """From the mask distance where there is one (yes <= RELATION_MM, no >= APART_MM); else from the report (yes:
+    contact, close, between roots; no: no contact), for the teeth the mask does not measure (no mask, or a tooth it
+    does not segment). One question per tooth, so the sources never give two answers (user, 2026-10-30)."""
+    text = "Are the roots of tooth {fdi} in close relationship with the {side} mandibular canal?"
+    dist = canal_distances(c)
+    for fdi, (d, f, p) in dist.items():
+        if d <= RELATION_MM or d >= APART_MM:
+            yield Q("S10.3", T(text, fdi=fdi, side=side_of(fdi)), "yes" if d <= RELATION_MM else "no", [p],
+                    f"query(distance) <= {RELATION_MM} (no if >= {APART_MM})",
+                    [f, *c.g.objects(f, TF.aboutStructure)], {"fdi": fdi, "source": "mask"})
+    measured = {fdi for fdi in c.teeth if c.run([("select", ":ToothCanalDistance"), ("filter", "at", fdi)])}
     for side, fdi, fs, canal, v, p in canal_contact(c):
-        yield Q("S14.5", f"Does the {side} mandibular canal run close to the roots of tooth {fdi}?",
-                "no" if v == "no contact" else "yes", [p], "query(canalToothContact) != no contact", fs + [canal],
-                {"side": side, "fdi": fdi})
+        if fdi not in measured and side == side_of(fdi):
+            yield Q("S10.3", T(text, fdi=fdi, side=side), "no" if v == "no contact" else "yes", [p],
+                    "query(canalToothContact) != no contact", fs + [canal], {"fdi": fdi, "source": "report"})
+
+
+@schema("S14.7")
+def s14_7(c):
+    """Of two neighbouring lower teeth, the one closer to the canal on their side."""
+    dist = canal_distances(c)
+    for a in sorted(dist):
+        b = a + 1
+        if b not in dist or b % 10 == 1:
+            continue
+        (da, fa, pa), (db, fb, pb) = dist[a], dist[b]
+        if abs(da - db) < CLOSER_MM:
+            continue
+        opts = [f"tooth {a}", f"tooth {b}"]
+        if c.rng("S14.7", a).random() < 0.5:
+            opts.reverse()
+        yield Q("S14.7", T('Which is closer to the {side} mandibular canal, {option1} or {option2}?', side=side_of(a), option1=opts[0], option2=opts[1]),
+                f"tooth {a if da < db else b}", [pa, pb], f"argmin(query(distance)), margin {CLOSER_MM} mm",
+                [fa, fb, *c.g.objects(fa, TF.aboutStructure), *c.g.objects(fb, TF.aboutStructure)],
+                {"fdi1": a, "fdi2": b}, options=opts)
+
+
+@schema("S14.8")
+def s14_8(c):
+    for fdi, (d, f, p) in canal_distances(c).items():
+        if d <= 10:
+            yield Q("S14.8", T('What is the shortest distance between tooth {fdi} and the {side} mandibular canal, in mm?', fdi=fdi, side=side_of(fdi)), round(d, 1), [p], "query(distance)", [f, *c.g.objects(f, TF.aboutStructure)],
+                    {"fdi": fdi})
+
+
+@schema("S13.11")
+def s13_11(c):
+    """A root residue in a slot: yes from the reports; no where the reports are complete for presence (D2)."""
+    if (TF.RootResidue, RDF.type, OWL.Class) not in c.g:
+        return
+    for fdi in sorted(c.teeth):
+        v, ev, p = has(c, TF.RootResidue, fdi)
+        if v or v is False and c.status[fdi] in ("present", "absent"):  # a residue often leaves the status unknown
+            yield Q("S13.11", T('Is there a root residue in the slot of tooth {fdi}?', fdi=fdi), "yes" if v else "no", [p],
+                    note(v), ev, {"fdi": fdi})
+
+
+@schema("S13.12")
+def s13_12(c):
+    """A post-extraction socket in the slot of a missing tooth: yes from the reports; no where the tooth is absent,
+    the case has a report, the quadrant is scanned and SHACL warns about nothing in it."""
+    if (TF.PostExtractionSocket, RDF.type, OWL.Class) not in c.g:
+        return
+    for fdi in sorted(f for f, st in c.status.items() if st == "absent"):
+        p = [("select", ":PostExtractionSocket"), ("filter", "at", fdi)]
+        found = sorted({r["x0"] for r in c.run(p)})
+        q = f"quadrant{fdi // 10}"
+        if found and all(usable(c, f) for f in found):
+            ans, ev = "yes", found[:1]
+        elif not found and c.reports and c.scanned(q) and not c.warnings(q):
+            ans, ev = "no", [c.teeth[fdi]]
+        else:
+            continue
+        yield Q("S13.12", T('Is there a post-extraction socket in the slot of tooth {fdi}?', fdi=fdi), ans, [p],
+                note(ans == "yes"), ev, {"fdi": fdi})
+
+
+def development(c, attr, values):
+    """(fdi, finding, value, program) of the teeth whose one tooth development finding gives attr one of values."""
+    if (TF.ToothDevelopmentPathology, RDF.type, OWL.Class) not in c.g:
+        return
+    for fdi in sorted(c.teeth):
+        p = [("select", ":ToothDevelopmentPathology"), ("filter", "at", fdi), ("query", attr)]
+        rows = c.run(p)
+        vals = {str(r[attr]) for r in rows} & set(values)
+        if len(vals) == 1 and len({r["x0"] for r in c.run(p[:2])}) == 1 and usable(c, rows[0]["x0"]):
+            yield fdi, rows[0]["x0"], vals.pop(), p
+
+
+@schema("S15.1")
+def s15_1(c):
+    for fdi, f, v, p in development(c, "eruptionStatus", ("impacted", "erupted", "partially erupted")):
+        yield Q("S15.1", T('Is tooth {fdi} impacted?', fdi=fdi), "yes" if v == "impacted" else "no", [p],
+                "query(eruptionStatus) == impacted  # exclusive", [f], {"fdi": fdi})
+
+
+@schema("S15.2")
+def s15_2(c):
+    """Fully or partially covered (:boneInclusion), or not covered: a tooth the report calls erupted."""
+    opts = {"full": "yes, fully", "partial": "yes, partially", "erupted": "no"}
+    found = {fdi: (f, v, p) for fdi, f, v, p in development(c, "boneInclusion", ("full", "partial"))}
+    for fdi, f, v, p in development(c, "eruptionStatus", ("erupted",)):
+        if fdi not in found and not list(c.g.objects(f, TF.boneInclusion)):
+            found[fdi] = (f, v, p)
+    for fdi, (f, v, p) in sorted(found.items()):
+        yield Q("S15.2", T('Is tooth {fdi} covered by bone?', fdi=fdi), opts[v], [p],
+                "query(boneInclusion) or query(eruptionStatus) == erupted", [f], {"fdi": fdi},
+                options=list(opts.values()))
+
+
+@schema("S15.3")
+def s15_3(c):
+    for fdi, f, v, p in development(c, "toothOrientation", ORIENTATION):
+        yield Q("S15.3", T('How is tooth {fdi} oriented along the arch?', fdi=fdi),
+                ORIENTATION[v], [p], "query(toothOrientation)  # along the arch", [f], {"fdi": fdi},
+                options=list(ORIENTATION.values()))
+
+
+def region_text(fdis):
+    fdis = sorted(fdis)
+    return f"tooth {fdis[0]}" if len(fdis) == 1 else f"teeth {fdis[0]}–{fdis[-1]}" if len(fdis) > 2 else \
+        f"teeth {fdis[0]} and {fdis[1]}"
+
+
+def atrophies(c, attr, values, several=False):
+    """(text, finding, value, program) of the jaw atrophies a question can name: by the teeth of their region, or
+    as the atrophy of a jaw when it is the jaw's only one."""
+    if (TF.JawAtrophy, RDF.type, OWL.Class) not in c.g:
+        return
+    per_jaw = defaultdict(list)
+    for f in sorted(c.g.subjects(RDF.type, TF.JawAtrophy)):
+        for j in c.g.objects(f, TF.aboutStructure):
+            per_jaw[str(c.g.value(c.g.value(j, TF.hasPosition), TF.jaw))].append(f)
+    for jaw, fs in per_jaw.items():
+        for f in fs:
+            vals = {str(v) for v in c.g.objects(f, TF[attr])}
+            if several and len(vals) > 1:  # both dimensions
+                vals = {"both"}
+            if len(vals) != 1 or not vals <= set(values) or not usable(c, f):
+                continue
+            teeth = c.fdis(f, TF.relatedTooth)
+            if teeth:
+                text, step = f"the alveolar ridge in the region of {region_text(teeth)}", ("filter", "related", teeth[0])
+            elif len(fs) == 1:
+                text, step = f"the {jaw} jaw", ("filter", "about", c.g.value(f, TF.aboutStructure))
+            else:
+                continue
+            yield text, f, vals.pop(), [("select", ":JawAtrophy"), step, ("query", attr)]
+
+
+@schema("S16.1")
+def s16_1(c):
+    for text, f, v, p in atrophies(c, "severity", SEVERITY):
+        yield Q("S16.1", T('How severe is the bone atrophy of {region}?', region=text), v, [p],
+                "query(severity)", [f], {"region": text}, options=SEVERITY)
+
+
+@schema("S16.2")
+def s16_2(c):
+    opts = {"vertical": "height", "horizontal": "width", "both": "both"}
+    for text, f, v, p in atrophies(c, "atrophyDimension", opts, several=True):
+        yield Q("S16.2", T('Which dimension of the ridge does the bone atrophy of {region} reduce?', region=text), opts[v], [p],
+                "query(atrophyDimension)", [f], {"region": text}, options=list(opts.values()))
+
+
+@schema("S16.3")
+def s16_3(c):
+    """Radiodensity of a pathological lesion of a jaw, named by the teeth it lies by."""
+    if (TF.PathologicalLesion, RDF.type, OWL.Class) not in c.g:
+        return
+    for f in sorted(c.g.subjects(RDF.type, TF.PathologicalLesion)):
+        vals = {str(v) for v in c.g.objects(f, TF.radiodensity)}
+        teeth = c.fdis(f, TF.relatedTooth)
+        if len(vals) != 1 or not vals <= set(DENSITY) or not teeth or not usable(c, f):
+            continue
+        p = [("select", ":PathologicalLesion"), ("filter", "related", teeth[0]), ("query", "radiodensity")]
+        if len({r["x0"] for r in c.run(p)}) != 1:
+            continue
+        yield Q("S16.3", T('What is the radiodensity of the bone lesion near {teeth}?', teeth=region_text(teeth)), vals.pop(), [p],
+                "unique query(radiodensity)", [f], {"fdi": teeth[0]}, options=DENSITY)
+
+
+@schema("S16.5")
+def s16_5(c):
+    for text, f, v, p in atrophies(c, "cawoodHowellClass", [str(i) for i in range(1, 7)]):
+        yield Q("S16.5", T('What is the Cawood–Howell class of {region}?', region=text), CAWOOD[int(v) - 1], [p],
+                "query(cawoodHowellClass)", [f], {"region": text}, options=CAWOOD)
+
+
+@schema("S16.6")
+def s16_6(c):
+    """Where the atrophy of a jaw is, when the jaw has one atrophy and the report names its teeth. No 'no' is
+    possible for atrophy (rule 8): this asks where instead."""
+    if (TF.JawAtrophy, RDF.type, OWL.Class) not in c.g:
+        return
+    for jaw in ("upper", "lower"):
+        p = [("select", ":JawAtrophy"), ("relate", ":aboutStructure"), ("filter", "jaw", jaw)]
+        fs = sorted({r["x0"] for r in c.run(p)})
+        if len(fs) == 1 and usable(c, fs[0]) and c.fdis(fs[0], TF.relatedTooth):
+            yield Q("S16.6", T('In the region of which teeth is the bone atrophy of the {jaw} jaw?', jaw=jaw),
+                    c.fdis(fs[0], TF.relatedTooth), [p[:1] + [("query", "related")] + p[1:]],
+                    "unique, query(related)", fs, {"jaw": jaw})
+
+
+@schema("S16.7")
+def s16_7(c):
+    """Where the bone lesion is, when the case has one pathological lesion and the report names its teeth."""
+    if (TF.PathologicalLesion, RDF.type, OWL.Class) not in c.g:
+        return
+    p = [("select", ":PathologicalLesion"), ("query", "related")]
+    fs = sorted({r["x0"] for r in c.run(p)})
+    if len(fs) == 1 and usable(c, fs[0]) and len(list(c.g.subjects(RDF.type, TF.PathologicalLesion))) == 1:
+        yield Q("S16.7", T("Near which teeth is the bone lesion that is not at a root apex?"),
+                c.fdis(fs[0], TF.relatedTooth), [p], "unique, query(related)", fs)
+
+
+def one_value(c, cls, attr, fdi, values):
+    """(finding, value, program) when the one cls finding at tooth fdi has one value of attr among values."""
+    p = [("select", cls), ("filter", "at", fdi), ("query", attr)]
+    rows = c.run(p)
+    vals = {str(r[attr]) for r in rows}
+    if len({r["x0"] for r in c.run(p[:2])}) == 1 and len(vals) == 1 and vals <= set(values) and usable(c, rows[0]["x0"]):
+        return rows[0]["x0"], vals.pop(), p
+    return None
+
+
+LESION_KIND = ["granuloma", "radicular cyst", "inflammatory cyst", "cementoma"]  # of a periapical lesion
+PERIODONTAL = ["horizontal bone loss", "vertical defect", "furcation involvement", "circumferential resorption",
+               "pericoronal resorption", "periradicular resorption"]
+DEVELOPMENT = ["supernumerary", "deciduous", "open apex", "incomplete root"]
+
+
+@schema("S13.9")
+def s13_9(c):
+    for fdi in sorted(c.teeth):
+        if (found := one_value(c, ":PeriapicalLesion", "lesionKind", fdi, LESION_KIND)):
+            f, v, p = found
+            yield Q("S13.9", T('What kind of lesion is the periapical lesion of tooth {fdi}?', fdi=fdi), v, [p],
+                    "unique query(lesionKind)", [f], {"fdi": fdi}, options=LESION_KIND)
+
+
+@schema("S13.10")
+def s13_10(c):
+    for fdi in sorted(c.teeth):
+        if (found := one_value(c, ":Caries", "severity", fdi, SEVERITY)):
+            f, v, p = found
+            yield Q("S13.10", T('How severe is the caries of tooth {fdi}?', fdi=fdi), v, [p], "unique query(severity)", [f],
+                    {"fdi": fdi}, options=SEVERITY)
+
+
+@schema("S14.6")
+def s14_6(c):
+    for side, fs, canal, v, p in canal_attr(c, "regularCourse", ("true", "false")):
+        yield Q("S14.6", T('Is the course of the {side} mandibular canal regular?', side=side), "yes" if v == "true" else "no", [p],
+                "unique query(regularCourse)  # exclusive", fs + [canal], {"side": side})
+
+
+@schema("S15.4")
+def s15_4(c):
+    if (TF.ToothDevelopmentPathology, RDF.type, OWL.Class) in c.g:
+        for fdi in sorted(c.teeth):
+            if (found := one_value(c, ":ToothDevelopmentPathology", "periodontalFeature", fdi, PERIODONTAL)):
+                f, v, p = found
+                yield Q("S15.4", T('What kind of bone loss is there around tooth {fdi}?', fdi=fdi), v, [p],
+                        "unique query(periodontalFeature)", [f], {"fdi": fdi}, options=PERIODONTAL)
+
+
+@schema("S15.5")
+def s15_5(c):
+    if (TF.ToothDevelopmentPathology, RDF.type, OWL.Class) in c.g:
+        for fdi in sorted(c.teeth):
+            if (found := one_value(c, ":ToothDevelopmentPathology", "developmentFeature", fdi, DEVELOPMENT)):
+                f, v, p = found
+                yield Q("S15.5", T('What developmental anomaly does tooth {fdi} show?', fdi=fdi), v, [p],
+                        "unique query(developmentFeature)", [f], {"fdi": fdi}, options=DEVELOPMENT)
 
 
 # ---- records ---------------------------------------------------------------------------------------------------
@@ -1176,8 +1496,8 @@ def evidence(c, nodes):
         elif (n, RDF.type, TF.Tooth) in g:
             st = c.status.get(int(g.value(g.value(n, TF.hasPosition), TF.fdiNumber)))
             want = TF.SegmentedStructure if st == "present" else TF.ToothAbsence
-            fs = [f for f in g.subjects(TF.aboutStructure, n) if (f, RDF.type, want) in g
-                  and not c.case.provenance(f)["probable"]] + [n]
+            fs = sorted(f for f in g.subjects(TF.aboutStructure, n) if (f, RDF.type, want) in g
+                        and not c.case.provenance(f)["probable"]) + [n]  # sorted: the graph's order varies by run
             if st == "absent" and len(fs) == 1:  # absent only because the mask does not segment it: level D
                 if not any(n == m for m, _ in out):
                     out.append((n, {"node": n.split("#")[-1], "class": "Tooth", "mask": True, "reports": [],
@@ -1185,7 +1505,7 @@ def evidence(c, nodes):
                                     "inferred": "not segmented in the scanned lower jaw"}))
                 continue
         else:
-            fs = [f for f in g.subjects(TF.aboutStructure, n) if (f, RDF.type, TF.SegmentedStructure) in g] + [n]
+            fs = sorted(f for f in g.subjects(TF.aboutStructure, n) if (f, RDF.type, TF.SegmentedStructure) in g) + [n]
         for f in fs:
             if any(f == n for n, _ in out):
                 continue
@@ -1225,11 +1545,14 @@ def generate(case, meta):
                    "answer_type": m["answer_type"], "policy": m["policy"], "question": q.question, "answer": q.answer}
             if q.options:
                 rec["options"] = q.options
+            if sid in RARE:
+                rec["rare"] = True
+            rec["frame"], rec["slots"] = q.question.frame, q.question.slots  # for the rephrasing step
             if q.box:
                 rec["box"] = q.box
             rec.update({"params": q.params, "program": [render(p) for p in q.programs], "op": q.op,
                         "sparql": [compile_program(p) for p in q.programs],
-                        "evidence": [r for _, r in ev if "level" in r],
+                        "evidence": sorted((r for _, r in ev if "level" in r), key=lambda r: r["node"]),  # no order meant
                         "levels": "".join(sorted({r["level"] for _, r in ev if r.get("level")}))})
             out.append(rec)
     return out, dropped
@@ -1244,6 +1567,12 @@ def load_meta(path=HERE / "templates/schemas.yaml"):
     return meta
 
 
+def one_case(job):
+    path, ontology, shapes, meta = job
+    case = derive(load_case(path, ontology, shapes))
+    return (case.name, *generate(case, meta))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("case", type=Path, nargs="+", help="one graph per case, e.g. data/ttl_report/F002.ttl")
@@ -1251,16 +1580,17 @@ def main():
     ap.add_argument("--ontology", type=Path, default=ONTOLOGY)
     ap.add_argument("--shapes", type=Path, default=SHAPES)
     ap.add_argument("--show", type=int, default=0, metavar="N", help="print N example questions per schema")
+    ap.add_argument("--workers", type=int, default=1, help="cases generated in parallel")
     a = ap.parse_args()
     meta = load_meta()
     records, dropped = [], Counter()
-    for path in a.case:
-        case = derive(load_case(path, a.ontology, a.shapes))
-        recs, drop = generate(case, meta)
-        records += recs
-        dropped += drop
-        per = Counter(r["schema"] for r in recs)
-        print(f"{case.name}: {len(recs)} questions;", " ".join(f"{s}={n}" for s, n in sorted(per.items())))
+    jobs = [(p, a.ontology, a.shapes, meta) for p in sorted(a.case)]
+    with Pool(a.workers) as pool:  # results come back in case order: the output does not depend on the workers
+        for name, recs, drop in pool.imap(one_case, jobs):
+            records += recs
+            dropped += drop
+            per = Counter(r["schema"] for r in recs)
+            print(f"{name}: {len(recs)} questions;", " ".join(f"{s}={n}" for s, n in sorted(per.items())), flush=True)
     print("dropped:", dict(sorted(dropped.items())) or "none")
     print(f"\n{'schema':7} {'n':>5}  answers")
     for sid in meta:

@@ -26,6 +26,15 @@ case:l35 a :PeriapicalLesion ; :aboutStructure case:tooth35 ; :radiodensity "rad
 case:implant2 :periImplantResorption true ; :fromSource case:r1 .
 case:k1 a :MandibularCanalCourse ; :aboutStructure case:alveolarCanalRight ; :canalPosition "lingual" ;
     :canalDepth "apical" ; :canalToothContact "close" ; :relatedTooth case:tooth47 ; :fromSource case:r1 .
+case:d47 a :ToothCanalDistance ; :aboutStructure case:tooth47, case:alveolarCanalRight ; :distance 0.42 ; :fromSource case:mask .
+case:d44 a :ToothCanalDistance ; :aboutStructure case:tooth44, case:alveolarCanalRight ; :distance 3.20 ; :fromSource case:mask .
+case:d43 a :ToothCanalDistance ; :aboutStructure case:tooth43, case:alveolarCanalRight ; :distance 5.04 ; :fromSource case:mask .
+case:s37 a :PostExtractionSocket ; :aboutStructure case:tooth37 ; :fromSource case:r1 .
+case:rr41 a :RootResidue ; :aboutStructure case:tooth41 ; :fromSource case:r1 .
+case:t47 a :ToothDevelopmentPathology ; :aboutStructure case:tooth47 ; :eruptionStatus "impacted" ;
+    :toothOrientation "mesioangular" ; :fromSource case:r1 .
+case:at1 a :JawAtrophy ; :aboutStructure case:jawboneLower ; :relatedTooth case:tooth36, case:tooth37, case:tooth38 ;
+    :severity "moderate" ; :atrophyDimension "vertical" ; :fromSource case:r1 .
 """
 # The report finding types the report parser is adding (ontology of 2026-10-27, not yet pushed)
 NEW_TYPES = """
@@ -95,12 +104,12 @@ def test_generate():
     assert ask(recs, "S5.1", "Is there any post and core in the lower right quadrant?") == "no"
     assert not [r for r in recs if r["schema"] in ("S6.3", "S7.1") and r["params"]["findingClass"] == "post and core"]
     # fixed restorations in a closed-world quadrant (S5.2-S5.4)
-    assert ask(recs, "S5.2", "Which fixed restoration is at tooth 34: a crown, a bridge or an implant?") == "crown"
+    assert ask(recs, "S5.2", "Which fixed restoration is at tooth 34?") == "crown"
     assert ask(recs, "S5.4", "Is the fixed restoration that is at tooth 34 a crown?") == "yes"
     # F13
     assert ask(recs, "S13.1", "Does tooth 35 have a filling?") == "yes"
     assert ask(recs, "S13.1", "Does tooth 31 have caries?") == "no"
-    assert ask(recs, "S13.3", "Are the root canals of tooth 34 filled to the apex, short of it, or beyond it?") == \
+    assert ask(recs, "S13.3", "How far are the root canals of tooth 34 filled, with respect to the apex?") == \
         "filled short of the apex"
     assert ask(recs, "S13.4", "Are the root canals of tooth 34 filled to the apex?") == "no"
     assert ask(recs, "S13.6", "Does tooth 34, which has a crown, have an endodontic treatment?") == "yes"
@@ -108,14 +117,34 @@ def test_generate():
     # proposed 2026-10-29 (run whatever their status)
     recs, _ = generate(c, {**meta, **{k: {**v, "status": "approved"} for k, v in meta.items()
                                       if v["status"] == "proposed"}})
-    assert ask(recs, "S13.7", "Does the periapical lesion of tooth 35 look radiolucent (dark) or radiopaque (bright)?") \
-        == "radiolucent (dark)"
+    assert ask(recs, "S13.7", "What is the radiodensity of the periapical lesion of tooth 35?") == "radiolucent"
     assert ask(recs, "S13.8", "Is there bone loss around the implant replacing tooth 46?") == "yes"
     assert ask(recs, "S14.2", "Does the right mandibular canal run on the buccal side of the mandibular body?") == "no"
-    assert ask(recs, "S14.3", "Does the right mandibular canal run close to the alveolar crest, or deep, well below "
-               "the root apices?") == "deep, well below the root apices"
-    assert ask(recs, "S14.5", "Does the right mandibular canal run close to the roots of tooth 47?") == "yes"
-    assert not [r for r in recs if r["schema"] == "S14.4"]  # 'close' does not say whether it touches
+    assert ask(recs, "S14.3", "How deep in the mandibular body does the right mandibular canal run?") == \
+        "deep, below the root apices"
+    assert ask(recs, "S14.1", "Across the mandibular body, from the tongue side to the cheek side, where does the right "
+               "mandibular canal run?") == "lingual"
+
+    # proposed 2026-10-30
+    assert ask(recs, "S10.3", "Are the roots of tooth 47 in close relationship with the right "
+               "mandibular canal?") == "yes"
+    assert ask(recs, "S10.3", "Are the roots of tooth 44 in close relationship with the right "
+               "mandibular canal?") == "no"
+    assert [r["answer"] for r in recs if r["schema"] == "S14.7"] == ["tooth 44"]
+    assert ask(recs, "S14.8", "What is the shortest distance between tooth 44 and the right mandibular canal, in mm?") \
+        == 3.2
+    assert ask(recs, "S13.11", "Is there a root residue in the slot of tooth 41?") == "yes"
+    assert ask(recs, "S13.11", "Is there a root residue in the slot of tooth 42?") == "no"
+    assert ask(recs, "S13.12", "Is there a post-extraction socket in the slot of tooth 37?") == "yes"
+    assert ask(recs, "S13.12", "Is there a post-extraction socket in the slot of tooth 38?") == "no"
+    assert ask(recs, "S15.1", "Is tooth 47 impacted?") == "yes"
+    assert ask(recs, "S15.3", "How is tooth 47 oriented along the arch?") == "tilted mesially"
+    assert ask(recs, "S16.1", "How severe is the bone atrophy of the alveolar ridge in the region of teeth 36–38?") \
+        == "moderate"
+    assert ask(recs, "S16.6", "In the region of which teeth is the bone atrophy of the lower jaw?") == [36, 37, 38]
+    # S10.3 from the mask (47: 0.42 mm) and, for a tooth the mask does not measure, from the report
+    r = next(r for r in recs if r["schema"] == "S10.3" and r["params"]["fdi"] == 47)
+    assert r["answer"] == "yes" and r["params"]["source"] == "mask"
     c.issues["https://ditto.ing.unimore.it/toothfairy/data/F002#tooth33Segment"] = [{"severity": "Warning"}]
     recs2, _ = generate(c, meta)
     assert not [r for r in recs2 if r["question"] == q]  # a warning in the quadrant

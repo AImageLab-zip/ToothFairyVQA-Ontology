@@ -34,11 +34,14 @@ ATTR = {
     "supportedBy": "{x} :supportTooth/:hasPosition/:fdiNumber {v} .",
     "replaces": "{x} :replacesTooth/:hasPosition/:fdiNumber {v} .",
     "onImplant": "BIND (EXISTS {{ {x} :aboutImplant ?i{u} }} AS {v})",
-    "related": "{x} :relatedTooth/:hasPosition/:fdiNumber {v} .",  # the tooth a mandibular canal is described against
+    "related": "{x} :relatedTooth/:hasPosition/:fdiNumber {v} .",
+    "about": "{x} :aboutStructure {v} .",  # a finding about this structure node  # the tooth a mandibular canal is described against
     # attributes the reports give a finding (ontology of 2026-10-29)
     **{a: f"{{x}} :{a} {{v}} ." for a in ("treatmentQuality", "periImplantResorption", "radiodensity", "severity",
                                            "lesionKind", "canalPosition", "canalDepth", "canalToothContact",
-                                           "regularCourse")},
+                                           "regularCourse", "eruptionStatus", "boneInclusion", "toothOrientation",
+                                           "atrophyDimension", "distance", "cawoodHowellClass", "lesionMargins",
+                                           "periodontalFeature", "developmentFeature")},
     # geometry of a mask finding, or of the segment of a structure
     "box": GEOMETRY.replace("{p}", "boundingBox"),
     "volume": GEOMETRY.replace("{p}", "volume"),

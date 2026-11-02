@@ -78,7 +78,8 @@ schemas:
   data: mask (no only), mask+report
   notes: '''no'' is determined by one segmented tooth; ''yes'' needs every slot absent. Today 892 no, 0 yes: complete edentulism
     is read as probable absences (unknown, S2-1).'
-  status: approved
+  status: rejected
+  reviewer_notes: 'user 2026-11-01: rejected. 890 no / 28 yes; 54 after balancing, none in val.'
 - id: S2.1
   family: F2
   operation: count
@@ -216,7 +217,7 @@ schemas:
   tier: T1
   hops: 1
   parameters: fdi
-  frame: 'Which fixed restoration is at tooth {fdi}: a crown, a bridge or an implant?'
+  frame: Which fixed restoration is at tooth {fdi}?
   program: select(Crown|Bridge|Implant) filter(at=fdi) unique query(class)
   answer_type: choice
   policy: closed-world
@@ -224,7 +225,8 @@ schemas:
   notes: 'CHANGED 2026-10-27 (was: ''What kind of {level} is at tooth {fdi}?''): the reports now add fillings and endodontic
     treatments, so a tooth often has several restorations and ''the restoration at tooth X'' is ambiguous, or unique only
     because a report-only finding is missing. Asked over the classes both sources annotate, where the quadrant is closed-world
-    (D2), so ''the one at tooth X'' is really one.'
+    (D2), so ''the one at tooth X'' is really one. OPEN FORM 2026-10-30: the options are not in the text, they stay in the
+    record''s options.'
   status: approved
 - id: S5.3
   family: F5
@@ -505,14 +507,19 @@ schemas:
   operation: verify
   tier: T3
   hops: 2
-  parameters: fdi
-  frame: Is the root of tooth {fdi} in contact with the inferior alveolar canal?
-  program: needs a distance property
+  parameters: fdi (lower, present)
+  frame: Are the roots of tooth {fdi} in close relationship with the {side} mandibular canal?
+  program: select(ToothCanalDistance) filter(at=fdi) query(distance) <= 1 mm (no if >= 2 mm)
   answer_type: bool
-  policy: positive
-  data: future
-  notes: Clinically central for third molars; needs the parser.
-  status: later
+  policy: explicit
+  data: mask
+  notes: 'CHANGED 2026-10-30: from the mask (:ToothCanalDistance): yes <= 1 mm, no >= 2 mm, not asked in between. ''Close
+    relationship'' is the reports'' wording; they never say ''touch''. Thresholds from vqa/relation_analysis.txt: report ''contact''
+    median 0.42 mm, ''close'' 0.52 mm, ''no contact'' 2.98 mm. Second source user 2026-10-30: where the mask gives no distance
+    (no mask, tooth not segmented), the report''s :canalToothContact (yes: contact, close, between roots; no: no contact).
+    params.source says which.'
+  status: approved
+  reviewer_notes: 'user 2026-10-30: approved; wording ''in relation'', not ''touch''.'
 - id: S11.1
   family: F11
   operation: locate
@@ -587,13 +594,13 @@ schemas:
   tier: T5
   hops: 1
   parameters: fdi
-  frame: Are the root canals of tooth {fdi} filled to the apex, short of it, or beyond it?
+  frame: How far are the root canals of tooth {fdi} filled, with respect to the apex?
   program: select(EndodonticTreatment) filter(at=fdi) unique query(treatmentQuality)
   answer_type: choice
   policy: positive
   data: report
-  notes: NEW 2026-10-27. Options adequate / underfilled / overfilled; a treatment whose report only says 'inadequate' is not
-    asked.
+  notes: 'NEW 2026-10-27. Options adequate / underfilled / overfilled; a treatment whose report only says ''inadequate'' is
+    not asked. OPEN FORM 2026-10-30: the options are not in the text, they stay in the record''s options.'
   status: approved
 - id: S13.4
   family: F13
@@ -644,13 +651,15 @@ schemas:
   tier: T5
   hops: 1
   parameters: fdi
-  frame: Does the periapical lesion of tooth {fdi} look radiolucent (dark) or radiopaque (bright)?
+  frame: What is the radiodensity of the periapical lesion of tooth {fdi}?
   program: select(PeriapicalLesion) filter(at=fdi) unique query(radiodensity)
   answer_type: choice
   policy: positive
   data: report
-  notes: 'NEW 2026-10-29. Data: 203 radiolucent, 21 radiopaque, 1 mixed (not asked). Visible on CBCT. SUGGEST: approve.'
-  status: proposed
+  notes: 'NEW 2026-10-29. Data: 203 radiolucent, 21 radiopaque, 1 mixed (not asked). Visible on CBCT. SUGGEST: approve. OPEN
+    FORM 2026-10-30: the options are not in the text, they stay in the record''s options. Values radiolucent / radiopaque
+    / mixed.'
+  status: approved
 - id: S13.8
   family: F13
   operation: verify
@@ -664,50 +673,55 @@ schemas:
   data: mask+report
   notes: 'NEW 2026-10-29. Yes: :periImplantResorption true (68). No: report judges the implant adequate, i.e. well osseointegrated,
     stable (87), and gives no resorption. Implant ''inadequate'' without resorption not asked. SUGGEST: approve.'
-  status: proposed
+  status: approved
 - id: S13.9
   family: F13
   operation: choose
   tier: T5
   hops: 1
   parameters: fdi
-  frame: Is the periapical lesion of tooth {fdi} a granuloma or a cyst?
+  frame: What kind of lesion is the periapical lesion of tooth {fdi}?
   program: select(PeriapicalLesion) filter(at=fdi) unique query(lesionKind)
   answer_type: choice
   policy: positive
   data: report
-  notes: 'NEW 2026-10-29. NOT CODED. Data: 82 granuloma, 27 cyst, 12 cementoma. Granuloma vs cyst is a histological diagnosis;
-    on CBCT it is a guess from size. SUGGEST: reject.'
-  status: proposed
+  notes: 'NEW 2026-10-29. Data: 82 granuloma, 27 cyst, 12 cementoma. Granuloma vs cyst is a histological diagnosis; on CBCT
+    it is a guess from size. SUGGEST: reject. RARE CASE (kept however few, D11). OPEN FORM 2026-10-30: the options are not
+    in the text, they stay in the record''s options.'
+  status: approved
+  reviewer_notes: 'user 2026-10-30: approved as a rare case.'
 - id: S13.10
   family: F13
   operation: verify
   tier: T2
   hops: 1
   parameters: fdi
-  frame: Is the caries of tooth {fdi} severe (deep)?
+  frame: How severe is the caries of tooth {fdi}?
   program: select(Caries) filter(at=fdi) unique query(severity)
-  answer_type: bool
+  answer_type: ordinal
   policy: exclusive
   data: report
-  notes: 'NEW 2026-10-29. NOT CODED. Data: caries 80 severe, 2 mild; sinus pathology 24 mild, 1 severe; no ''moderate''. Almost
-    one answer. SUGGEST: reject.'
-  status: proposed
+  notes: 'NEW 2026-10-29. Data: caries 80 severe, 2 mild; sinus pathology 24 mild, 1 severe; no ''moderate''. Almost one answer.
+    SUGGEST: reject. RARE CASE (kept however few, D11). OPEN FORM 2026-10-30: the options are not in the text, they stay in
+    the record''s options.'
+  status: approved
+  reviewer_notes: 'user 2026-10-30: approved as a rare case.'
 - id: S14.1
   family: F14
   operation: choose
   tier: T5
   hops: 1
   parameters: side
-  frame: 'Across the mandibular body, where does the {side} mandibular canal run: on the lingual side, in the centre, or on
-    the buccal side?'
+  frame: Across the mandibular body, from the tongue side to the cheek side, where does the {side} mandibular canal run?
   program: select(MandibularCanalCourse) unique query(canalPosition) relate(aboutStructure) filter(side)
-  answer_type: choice
+  answer_type: ordinal
   policy: positive
   data: report
   notes: 'NEW 2026-10-29. Data: 559 lingual, 80 central, 161 buccal; centrolingual (28) and centrobuccal (4) not asked (DECIDE:
-    skip, or count them as lingual / buccal). The canal is segmented in all 527 masks. SUGGEST: approve.'
-  status: proposed
+    skip, or count them as lingual / buccal). The canal is segmented in all 527 masks. SUGGEST: approve. OPEN FORM 2026-10-30:
+    the options are not in the text, they stay in the record''s options. All five report values, in order: lingual, centrolingual,
+    central, centrobuccal, buccal (rule 1, user 2026-10-30).'
+  status: approved
 - id: S14.2
   family: F14
   operation: verify
@@ -720,20 +734,21 @@ schemas:
   policy: exclusive
   data: report
   notes: 'NEW 2026-10-29. Yes/no form of S14.1 (one position per canal). SUGGEST: approve.'
-  status: proposed
+  status: approved
 - id: S14.3
   family: F14
   operation: choose
   tier: T5
   hops: 1
   parameters: side
-  frame: Does the {side} mandibular canal run close to the alveolar crest, or deep, well below the root apices?
+  frame: How deep in the mandibular body does the {side} mandibular canal run?
   program: select(MandibularCanalCourse) unique query(canalDepth) relate(aboutStructure) filter(side)
   answer_type: choice
   policy: positive
   data: report
-  notes: 'NEW 2026-10-29. Data: 174 deep (apical), 65 superficial. SUGGEST: approve.'
-  status: proposed
+  notes: 'NEW 2026-10-29. Data: 174 deep (apical), 65 superficial. SUGGEST: approve. OPEN FORM 2026-10-30: the options are
+    not in the text, they stay in the record''s options.'
+  status: approved
 - id: S14.4
   family: F14
   operation: verify
@@ -747,8 +762,10 @@ schemas:
   policy: exclusive
   data: report
   notes: 'NEW 2026-10-29. Yes: ''contact'' (77); no: ''no contact'' (31); ''close'' and ''between roots'' do not say, not
-    asked. Mostly third molars (38, 48): extraction risk. SUGGEST: approve.'
-  status: proposed
+    asked. Mostly third molars (38, 48): extraction risk. SUGGEST: approve. REJECTED user 2026-10-30: ''contact'' and ''close''
+    cannot be told apart (relation_analysis.txt).'
+  status: rejected
+  reviewer_notes: 'user 2026-10-30: reject.'
 - id: S14.5
   family: F14
   operation: verify
@@ -762,8 +779,10 @@ schemas:
   policy: exclusive
   data: report
   notes: 'NEW 2026-10-29. Yes: ''contact'', ''close'', ''between roots'' (410); no: ''no contact'' (31): unbalanced, the reports
-    name a tooth mostly when the canal is close to it. SUGGEST: approve, balancing will cut the yes.'
-  status: proposed
+    name a tooth mostly when the canal is close to it. SUGGEST: approve, balancing will cut the yes. MERGED into S10.3 user
+    2026-10-30: same question, the report is S10.3''s second source.'
+  status: rejected
+  reviewer_notes: 'user 2026-10-30: same question as S10.3, several sources.'
 - id: S14.6
   family: F14
   operation: verify
@@ -775,5 +794,262 @@ schemas:
   answer_type: bool
   policy: exclusive
   data: report
-  notes: 'NEW 2026-10-29. NOT CODED. Data: 525 regular, 6 irregular. Almost one answer. SUGGEST: reject.'
-  status: proposed
+  notes: 'NEW 2026-10-29. Data: 525 regular, 6 irregular. Almost one answer. SUGGEST: reject. RARE CASE (kept however few,
+    D11).'
+  status: approved
+  reviewer_notes: 'user 2026-10-30: approved as a rare case.'
+- id: S13.11
+  family: F13
+  operation: verify
+  tier: T1
+  hops: 1
+  parameters: fdi
+  frame: Is there a root residue in the slot of tooth {fdi}?
+  program: select(RootResidue) filter(at=fdi) exist
+  answer_type: bool
+  policy: closed-world
+  data: report
+  notes: 'NEW 2026-10-30. 114 root residues. No: presence closed world of the report-only classes (D2), on slots present or
+    absent. The mask segments half of the residues as a tooth (37 of 75 in mask cases). SUGGEST: approve.'
+  status: approved
+- id: S13.12
+  family: F13
+  operation: verify
+  tier: T1
+  hops: 1
+  parameters: fdi
+  frame: Is there a post-extraction socket in the slot of tooth {fdi}?
+  program: select(PostExtractionSocket) filter(at=fdi) exist
+  answer_type: bool
+  policy: closed-world
+  data: report
+  notes: 'NEW 2026-10-30. 145 sockets. Asked on absent slots; no where the case has a report, the quadrant is scanned and
+    has no warning (DECIDE: presence closed world for sockets). SUGGEST: approve.'
+  status: approved
+- id: S14.7
+  family: F14
+  operation: compare
+  tier: T3
+  hops: 2
+  parameters: fdi1, fdi2 (neighbours)
+  frame: Which is closer to the {side} mandibular canal, tooth {fdi1} or tooth {fdi2}?
+  program: select(ToothCanalDistance) filter(at=fdi) query(distance) x2, argmin
+  answer_type: choice
+  policy: positive
+  data: mask
+  notes: 'NEW 2026-10-30. Neighbouring lower teeth whose distances differ by >= 1 mm (DECIDE the margin). Mask only, level
+    A. SUGGEST: approve.'
+  status: approved
+- id: S14.8
+  family: F14
+  operation: query
+  tier: T3
+  hops: 1
+  parameters: fdi
+  frame: What is the shortest distance between tooth {fdi} and the {side} mandibular canal, in mm?
+  program: select(ToothCanalDistance) filter(at=fdi) query(distance)
+  answer_type: number
+  policy: positive
+  data: mask
+  notes: 'NEW 2026-10-30. Numeric answer, 0.1 mm; teeth within 10 mm of the canal. Metric: absolute error in mm. Hard for
+    a VLM: DECIDE if a numeric answer type goes in the dataset. SUGGEST: approve as a T3 measurement task (can be reported
+    apart).'
+  status: approved
+- id: S15.1
+  family: F15
+  operation: verify
+  tier: T1
+  hops: 1
+  parameters: fdi
+  frame: Is tooth {fdi} impacted?
+  program: select(ToothDevelopmentPathology) filter(at=fdi) query(eruptionStatus) == impacted
+  answer_type: bool
+  policy: exclusive
+  data: report
+  notes: 'NEW 2026-10-30. 409 impacted, 45 erupted, 33 partially erupted (mostly third molars). No only from an explicit erupted
+    / partially erupted. SUGGEST: approve.'
+  status: approved
+  reviewer_notes: 'user 2026-10-30: approved.'
+- id: S15.2
+  family: F15
+  operation: choose
+  tier: T5
+  hops: 1
+  parameters: fdi
+  frame: Is tooth {fdi} covered by bone?
+  program: select(ToothDevelopmentPathology) filter(at=fdi) query(boneInclusion)
+  answer_type: choice
+  policy: positive
+  data: report
+  notes: 'NEW 2026-10-30. 63 full, 104 partial. SUGGEST: approve. CHANGED user 2026-10-30: answers ''yes, fully'' / ''yes,
+    partially'' / ''no'' (no: the report calls the tooth erupted). OPEN FORM 2026-10-30: the options are not in the text,
+    they stay in the record''s options.'
+  status: approved
+  reviewer_notes: 'user 2026-10-30: approved, without options in the question.'
+- id: S15.3
+  family: F15
+  operation: choose
+  tier: T5
+  hops: 1
+  parameters: fdi
+  frame: How is tooth {fdi} oriented along the arch?
+  program: select(ToothDevelopmentPathology) filter(at=fdi) query(toothOrientation)
+  answer_type: choice
+  policy: positive
+  data: report
+  notes: 'NEW 2026-10-30. Winter classification of impacted teeth: 199 mesioangular, 83 vertical, 56 distoangular, 12 horizontal;
+    inverted (4) not asked; lingual/buccal tilt (114) not asked. SUGGEST: approve. OPEN FORM 2026-10-30: the options are not
+    in the text, they stay in the record''s options. Inverted (4) now included.'
+  status: approved
+  reviewer_notes: 'user 2026-10-30: approved, without options in the question.'
+- id: S16.1
+  family: F16
+  operation: choose
+  tier: T5
+  hops: 1
+  parameters: region
+  frame: How severe is the bone atrophy of {region}?
+  program: select(JawAtrophy) filter(related=fdi) query(severity)
+  answer_type: ordinal
+  policy: positive
+  data: report
+  notes: 'NEW 2026-10-30. 596 atrophies: 129 mild, 192 moderate, 128 severe. Region named by its teeth (''teeth 36–38''),
+    or the jaw when it has one atrophy. Severity is a judgement of the radiologist. SUGGEST: approve. OPEN FORM 2026-10-30:
+    the options are not in the text, they stay in the record''s options.'
+  status: approved
+  reviewer_notes: 'user 2026-10-30: approved, without options in the question.'
+- id: S16.2
+  family: F16
+  operation: choose
+  tier: T5
+  hops: 1
+  parameters: region
+  frame: Which dimension of the ridge does the bone atrophy of {region} reduce?
+  program: select(JawAtrophy) filter(related=fdi) query(atrophyDimension)
+  answer_type: choice
+  policy: positive
+  data: report
+  notes: 'NEW 2026-10-30. 97 vertical (height), 33 horizontal (width); both not asked. SUGGEST: approve. OPEN FORM 2026-10-30:
+    the options are not in the text, they stay in the record''s options. Answers height / width / both.'
+  status: approved
+- id: S16.3
+  family: F16
+  operation: choose
+  tier: T5
+  hops: 1
+  parameters: fdi
+  frame: What is the radiodensity of the bone lesion near {teeth}?
+  program: select(PathologicalLesion) filter(related=fdi) unique query(radiodensity)
+  answer_type: choice
+  policy: positive
+  data: report
+  notes: 'NEW 2026-10-30. 155 pathological lesions: 61 radiolucent, 32 radiopaque (5 mixed, not asked); named by the teeth
+    they lie by. SUGGEST: approve. OPEN FORM 2026-10-30: the options are not in the text, they stay in the record''s options.
+    Mixed included.'
+  status: approved
+- id: S16.4
+  family: F16
+  operation: verify
+  tier: T1
+  hops: 1
+  parameters: jaw
+  frame: Is there a bone lesion in the {jaw} jaw (not at a root apex)?
+  program: select(PathologicalLesion) relate(aboutStructure) filter(jaw) exist
+  answer_type: bool
+  policy: closed-world
+  data: report
+  notes: 'NEW 2026-10-30. NOT CODED. Needs the presence closed world for pathological lesions (DECIDE). SUGGEST: later: ''bone
+    lesion'' is a broad class (osteosclerosis to cysts), the yes would be hard to define for a reader.'
+  status: later
+- id: S16.5
+  family: F16
+  operation: query
+  tier: T5
+  hops: 1
+  parameters: region
+  frame: What is the Cawood–Howell class of {region}?
+  program: select(JawAtrophy) filter(related=fdi) query(cawoodHowellClass)
+  answer_type: ordinal
+  policy: positive
+  data: report
+  notes: 'NEW 2026-10-30. 79 values spread over 5 classes. SUGGEST: reject (too few). RARE CASE (kept however few, D11). OPEN
+    FORM 2026-10-30: the options are not in the text, they stay in the record''s options. Classes I-VI.'
+  status: approved
+  reviewer_notes: 'user 2026-10-30: approved as a rare case.'
+- id: S15.4
+  family: F15
+  operation: verify
+  tier: T2
+  hops: 1
+  parameters: fdi, feature
+  frame: What kind of bone loss is there around tooth {fdi}?
+  program: select(ToothDevelopmentPathology) filter(at=fdi) query(periodontalFeature)
+  answer_type: choice
+  policy: positive
+  data: report
+  notes: 'NEW 2026-10-30. Vertical defect 181, periradicular resorption 65, pericoronal 48, others < 31. Yes only (no ''no''
+    without a closed world). SUGGEST: later. CHANGED 2026-10-30: open question over the six :periodontalFeature values, asked
+    where the tooth has one. RARE CASE (kept however few, D11). OPEN FORM 2026-10-30: the options are not in the text, they
+    stay in the record''s options.'
+  status: approved
+  reviewer_notes: 'rule 7, user 2026-10-30: my call, as a rare case.'
+- id: S13.13
+  family: F13
+  operation: query
+  tier: T5
+  hops: 1
+  parameters: fdi
+  frame: What are the margins of the periapical lesion of tooth {fdi} like?
+  program: select(PeriapicalLesion) filter(at=fdi) unique query(lesionMargins)
+  answer_type: choice
+  policy: positive
+  data: report
+  notes: 'NEW 2026-10-30 (rule 7). RARE CASE (kept however few, D11). OPEN FORM 2026-10-30: the options are not in the text,
+    they stay in the record''s options.'
+  status: rejected
+  reviewer_notes: 'user 2026-10-30: rejected, 7 questions all ''regular''.'
+- id: S15.5
+  family: F15
+  operation: query
+  tier: T5
+  hops: 1
+  parameters: fdi
+  frame: What developmental anomaly does tooth {fdi} show?
+  program: select(ToothDevelopmentPathology) filter(at=fdi) unique query(developmentFeature)
+  answer_type: choice
+  policy: positive
+  data: report
+  notes: 'NEW 2026-10-30 (rule 7). Supernumerary 4, deciduous 16, open apex 11, incomplete root 22. RARE CASE (kept however
+    few, D11). OPEN FORM 2026-10-30: the options are not in the text, they stay in the record''s options.'
+  status: approved
+  reviewer_notes: 'rule 7, user 2026-10-30: my call.'
+- id: S16.6
+  family: F16
+  operation: query
+  tier: T2
+  hops: 1
+  parameters: jaw
+  frame: In the region of which teeth is the bone atrophy of the {jaw} jaw?
+  program: select(JawAtrophy) relate(aboutStructure) filter(jaw) unique query(related)
+  answer_type: fdi_set
+  policy: positive
+  data: report
+  notes: 'NEW 2026-10-30 (rule 8): where instead of whether, since no ''no'' is possible for atrophy. Asked when the jaw has
+    one atrophy and the report names its teeth.'
+  status: approved
+  reviewer_notes: 'user 2026-10-30: approved.'
+- id: S16.7
+  family: F16
+  operation: query
+  tier: T2
+  hops: 1
+  parameters: '-'
+  frame: Near which teeth is the bone lesion that is not at a root apex?
+  program: select(PathologicalLesion) unique query(related)
+  answer_type: fdi_set
+  policy: positive
+  data: report
+  notes: 'NEW 2026-10-30 (rule 8): where instead of whether. Asked when the case has one pathological lesion and the report
+    names its teeth (assumes a report that describes one lesion describes all).'
+  status: approved
+  reviewer_notes: 'user 2026-10-30: approved.'

@@ -58,11 +58,12 @@ RULES = [  # (id, SPARQL CONSTRUCT over the closed graph), in order: a rule may 
         BIND (EXISTS { ?a a :ToothAbsence ; :aboutStructure ?t FILTER NOT EXISTS { ?a :probable true } } AS ?abs)
         BIND (EXISTS { ?a a :ToothAbsence ; :aboutStructure ?t ; :probable true } AS ?prob)
         # D2: in a lower jaw the mask segments, a tooth it does not segment and nothing is said to be on (a
-        # finding about it other than an absence or a replacement, or a canal described against its roots) is absent
+        # finding about it other than an absence or a replacement, or a canal described against its roots; the related
+        # tooth of an atrophy or a lesion may be absent) is absent
         BIND (EXISTS { ?t :hasPosition/:jaw "lower" . ?j a :Jawbone ; :hasPosition/:jaw "lower" .
                        ?sj a :SegmentedStructure ; :aboutStructure ?j } AS ?scanned)
         BIND (EXISTS { { ?f :aboutStructure ?t FILTER NOT EXISTS { ?f a :ToothAbsence }
-                         FILTER NOT EXISTS { ?f :replacesTooth ?t } } UNION { ?f :relatedTooth ?t } } AS ?on)
+                         FILTER NOT EXISTS { ?f :replacesTooth ?t } } UNION { ?f a :MandibularCanalCourse ; :relatedTooth ?t } } AS ?on)
         BIND (!?seg && !?abs && ?scanned && !?on AS ?silent)
         BIND (IF(?seg && ?abs, "unknown", IF(?seg, "present", IF(?abs || ?silent, "absent", "unknown"))) AS ?st)
         # 1/0 is an error, which leaves ?note unbound: no note for the other teeth

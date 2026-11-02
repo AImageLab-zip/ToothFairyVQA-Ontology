@@ -4,3 +4,5 @@ nibabel
 numpy
 scipy
 anthropic
+openpyxl  # vqa/ (catalogue)
+pyyaml    # vqa/ (schemas.yaml)
