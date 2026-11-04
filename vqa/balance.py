@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """Step 4 of question generation: split the generated questions by patient and balance each split.
 
-    python vqa/balance.py data/vqa/questions_v1.jsonl --out data/vqa/v1 [--cap 15000] [--split 70 10 20]
+    python vqa/balance.py data/vqa/questions_v1.jsonl --out data/vqa/v1 [--cap 15000] [--split 80 20]
                           [--patients CASE_TO_PATIENT.csv] [--seed 0]
 
 Decisions (vqa/catalog.xlsx, D13, user 2026-10-31):
 
 1. Split first, then balance each split alike, so the test set is balanced too. The split is by patient (a patient's
-   cases all go to one split), stratified by series (A, F, P, S), 70 / 10 / 20. ToothFairy4 has no patient
+   cases all go to one split), stratified by series (A, F, P, S), train 80 / test 20. There is no validation
+   split: users take one from train, by patient (user, 2026-11-04; was 70 / 10 / 20). ToothFairy4 has no patient
    identifier and no two cases share a scan or a report, so a case is taken as a patient unless --patients maps
-   cases to patients (CSV: case,patient).
+   cases to patients (CSV: case,patient). Each split has its own random stream, so one split's questions do not
+   depend on another's.
 2. Redundant questions are cut first: one question per fact and scan (user, 2026-11-01). A fact asked in another
    wording (present / missing), as its negation or as an exclusive alternative (is it a crown / a bridge), in another
    form of the same property (choice / yes-no: S5.2-S5.4, S8.4 / S8.4b, S13.3 / S13.4, S14.1 / S14.2), the location
@@ -25,11 +27,16 @@ Decisions (vqa/catalog.xlsx, D13, user 2026-10-31):
    (they name something of one case, e.g. "the bridge supported by tooth 33") are pooled per schema and balanced
    there. Lists are balanced on empty / not empty when the schema has both, else on the list; distances on a band;
    boxes are not answer-balanced.
-4. Then each schema is cut to --cap questions (over the three splits, in their proportions), keeping the balance of
+4. Then each schema is cut to --cap questions (over the splits, in their proportions), keeping the balance of
    step 2 (the same share of every text and answer).
 5. Rare cases (generate.RARE, D11) skip steps 3 and 4: all kept.
+6. Free-text questions (S12, freetext.py) have no answer to balance: select_free() keeps, in every split, every
+   description stating at least one finding besides a tooth being there or not (S12.1, the dentition, all), at most
+   MAX_SAME with the same question and the same findings, plus descriptions of a district with nothing in it as
+   EMPTY_SHARE of the schema, molars and third molars first (user, 2026-11-04; v1.0 of 2026-11-03 drew at most
+   1,000 per schema, 2,500 for teeth).
 
-Writes <out>/{train,val,test}.jsonl (each record gains "split"), <out>/splits.json (case -> split) and
+Writes <out>/{train,test}.jsonl (each record gains "split"), <out>/splits.json (case -> split) and
 <out>/stats.json (counts before and after, per schema, answer, split; blind text-prior accuracy).
 """
 import argparse
@@ -41,7 +48,7 @@ from pathlib import Path
 
 from generate import RARE
 
-SPLITS = ("train", "val", "test")
+SPLITS = ("train", "test")
 BANDS = (1.0, 2.0, 4.0)  # mm: answer key of a distance question
 MIN_GROUP = 10  # texts asked fewer times are balanced together, per schema
 COARSE = set()  # schemas whose lists are balanced on empty / not empty (set in main)
@@ -51,7 +58,7 @@ COARSE = set()  # schemas whose lists are balanced on empty / not empty (set in 
 VARIANT = {"S1.1": ("polarity",), "S1.2": ("polarity",), "S1.3": ("polarity",), "S1.5": ("polarity",),
            "S1.4": ("op",), "S5.3": ("distractor",), "S5.4": ("class", "role"), "S6.2": ("findingClass", "regionKind"),
            "S6.4": ("findingClass", "quadrant"), "S10.2": ("relation",), "S13.4": ("quality",), "S14.2": ("position",)}
-FORM = {"S5.3": "S5.2", "S5.4": "S5.2", "S6.4": "S6.2", "S8.4b": "S8.4", "S13.4": "S13.3", "S14.2": "S14.1"}
+FORM = {"S5.3": "S5.2", "S5.4": "S5.2", "S11.3": "S5.2", "S6.4": "S6.2", "S8.4b": "S8.4", "S13.4": "S13.3", "S14.2": "S14.1"}
 UNORDERED = {"S10.2": ("A", "B"), "S13.6": ("A", "B")}  # the same pair either way round
 
 
@@ -102,9 +109,62 @@ def dedupe(records, rnd):
     return chosen
 
 
+EMPTY_SHARE = 0.05  # descriptions of an empty district: this share of a schema's free-text questions, per split
+MAX_SAME = 20  # the same question with the same findings (another scan): at most this many per split
+TOOTH_FREE = ("S12.2", "S12.3")
+TOOTH_WEIGHT = {8: 4.0, 7: 2.5, 6: 2.5, 5: 1.0, 4: 1.0, 3: 0.8, 2: 0.8, 1: 0.8}  # by the FDI digit: which empties first
+STATUS_ONLY = {"Tooth", "ToothAbsence"}  # facts that only say a tooth is there or not
+ALL_FREE = ("S12.1",)  # the dentition: its findings are the teeth there or not; every description kept
+
+
+def content(r):
+    """Findings besides a tooth being there or not."""
+    return sum(x["class"] not in STATUS_ONLY for x in r["findings"])
+
+
+def described(r):
+    """A description stating at least one finding (the ones kept all)."""
+    return not r.get("empty") and (content(r) >= 1 or r["schema"] in ALL_FREE)
+
+
+def same(r):
+    """The same question with the same findings: describe.py writes them one paragraph."""
+    return r["question"], tuple(x["statement"] for x in r["findings"])
+
+
+def select_free(records, seed):
+    """The free-text questions of one schema in one split: every description with a finding, at most MAX_SAME alike,
+    and EMPTY_SHARE of empty districts. Order (which of a repeated description, which empties) by a seeded hash per
+    question, weighted for empties towards molars and third molars."""
+    import hashlib
+    import math
+
+    def order(r):
+        u = (int.from_bytes(hashlib.sha256(f"{seed}|free|{r['id']}".encode()).digest()[:8], "big") + 1) / 2 ** 64
+        fdi = (r.get("params") or {}).get("fdi")
+        w = TOOTH_WEIGHT[fdi % 10] if r["schema"] in TOOTH_FREE and fdi else 1.0
+        return -math.log(u) / w, r["id"]
+    out, seen = [], Counter()
+    for r in sorted(records, key=order):
+        if described(r) and seen[same(r)] < MAX_SAME:
+            out.append(r)
+            seen[same(r)] += 1
+    room = round(len(out) * EMPTY_SHARE / (1 - EMPTY_SHARE))
+    for r in sorted((r for r in records if r.get("empty")), key=order):
+        if room <= 0:
+            break
+        if seen[same(r)] < MAX_SAME:
+            out.append(r)
+            seen[same(r)] += 1
+            room -= 1
+    return out
+
+
 def key(r):
     """What the balance is computed on: the answer, or a coarse key of it."""
     a, t = r["answer"], r["answer_type"]
+    if t == "free_text":
+        return "free text"
     if t == "fdi_set" and r["schema"] in COARSE:
         return "empty" if not a else "not empty"
     if t == "number":
@@ -171,7 +231,7 @@ def blind(records):
     the image), on the answer-balanced types."""
     per = defaultdict(Counter)
     for r in records:
-        if r["answer_type"] not in ("box", "number"):
+        if r["answer_type"] not in ("box", "number", "free_text"):
             per[r["question"]][key(r)] += 1
     n = sum(sum(c.values()) for c in per.values())
     return round(sum(c.most_common(1)[0][1] for c in per.values()) / n, 4) if n else None
@@ -192,7 +252,7 @@ def main():
     ap.add_argument("questions", type=Path)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--cap", type=int, default=15000, help="questions per schema at most, over all splits")
-    ap.add_argument("--split", type=float, nargs=3, default=(70, 10, 20), metavar=("TRAIN", "VAL", "TEST"))
+    ap.add_argument("--split", type=float, nargs=2, default=(80, 20), metavar=("TRAIN", "TEST"))
     ap.add_argument("--patients", type=Path, help="CSV case,patient: cases of one patient go to one split")
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args()
@@ -205,21 +265,23 @@ def main():
     patients = {row["case"]: row["patient"] for row in csv.DictReader(open(a.patients))} if a.patients else {}
     fractions = [x / sum(a.split) for x in a.split]
     split_of = split_cases({r["case"] for r in records}, fractions, patients, a.seed)
-    rnd = random.Random(a.seed)
     per = defaultdict(lambda: defaultdict(list))  # split -> schema -> records
     for r in records:
         per[split_of[r["case"]]][r["schema"]].append(r)
     unique = defaultdict(lambda: defaultdict(list))
+    rnds = {s: random.Random(f"{a.seed}-{s}") for s in SPLITS}  # one stream per split
     for s in SPLITS:
-        for r in dedupe([r for sid in sorted(per[s]) for r in per[s][sid]], rnd):
+        for r in dedupe([r for sid in sorted(per[s]) for r in per[s][sid]], rnds[s]):
             unique[s][r["schema"]].append(r)
     out = {s: [] for s in SPLITS}
     redundant = {s: [] for s in SPLITS}  # schemas balanced with their redundant questions
     for s in SPLITS:
-        f = fractions[SPLITS.index(s)]
+        f, rnd = fractions[SPLITS.index(s)], rnds[s]
         for sid in sorted(per[s]):
             rs = unique[s].get(sid, [])
-            if sid not in RARE:
+            if rs and rs[0]["answer_type"] == "free_text":
+                rs = select_free(rs, a.seed)
+            elif sid not in RARE:
                 rs = cap(balance(rs, rnd), round(a.cap * f), rnd) if rs else []
                 if not rs:  # no question left: allow the redundant ones (user, 2026-11-01)
                     rs = cap(balance(per[s][sid], rnd), round(a.cap * f), rnd)

@@ -56,6 +56,15 @@ DENSITY = ["radiolucent", "radiopaque", "mixed"]  # :radiodensity
 # "options" (for a multiple-choice evaluation) and the answer is one of them. Comparisons still name the two things
 # they compare. Rare: kept as rare cases however few (user, 2026-10-30); records carry "rare": true.
 RARE = {"S13.9", "S13.10", "S14.6", "S15.4", "S15.5", "S16.5"}
+# choice questions whose options have an order, scored also by steps along it (user, 2026-11-03: ordinal merged into
+# choice); the options are listed in that order
+ORDERED = {"S13.10", "S14.1", "S16.1", "S16.5"}
+# lists (answer type fdi_set) whose items are not single teeth but a composition of answer types (user,
+# 2026-11-04, D18): S9.2 an edentulous span [first, last missing tooth], S8.6 a replaced tooth
+# with what replaces it [fdi, choice_set] (a set of the question's options, as fdi_set is a set of teeth). Every other list: "fdi".
+ANSWER_ELEMENT = {"S8.6": ["fdi", "choice_set"], "S9.2": ["fdi", "fdi"]}
+STRUCTURE_OPTIONS = ["mandible", "maxilla", "left alveolar canal", "right alveolar canal", "left incisive canal",
+                     "right incisive canal", "lingual canal", "left maxillary sinus", "right maxillary sinus"]  # S4.2
 RELATION_MM, APART_MM = 1.0, 2.0  # tooth-canal distance: in close relationship (the reports' "contact" and "close",
 # median 0.42 and 0.52 mm over 72 and 318 statements) / not (their "no contact", median 2.98 mm over 29); in between
 # not asked (user, 2026-10-30)
@@ -103,6 +112,8 @@ class Q:
     params: dict = field(default_factory=dict)
     options: list = None  # choice questions
     box: list = None  # identify questions: the box given with the question
+    findings: list = None  # free-text questions (freetext.py): the facts the answer states
+    empty: bool = False  # free-text question about a district with no finding (one sentence says so)
 
 
 class Ctx:
@@ -485,7 +496,7 @@ def s4_2(c):
             rows = c.run(p)
             if len(rows) == 1:
                 yield Q("S4.2", T("Which anatomical structure is in the box?"), structure_name(c, node), [p],
-                        "unique query(class, side)", [node], box=box_list(b))
+                        "unique query(class, side)", [node], box=box_list(b), options=STRUCTURE_OPTIONS)
 
 
 @schema("S4.3")
@@ -806,7 +817,7 @@ def s8_6(c):
         out, p, ev = replaced(c, r)
         yield Q("S8.6", T('Which missing teeth in the {region} have been replaced by an implant or a bridge, and by what?', region=REGIONS[r]),
                 [[f, sorted(v)] for f, v in sorted(out.items())], [p], "set(fdi, class)  # D2: mask + reports complete",
-                ev or [c.teeth[f] for f in c.slots(r)], {"region": r})
+                ev or [c.teeth[f] for f in c.slots(r)], {"region": r}, options=fixed_labels(c))
 
 
 @schema("S8.7")
@@ -947,23 +958,25 @@ def s11_1(c):
 
 @schema("S11.2")
 def s11_2(c):
-    nodes = [(n, b) for cls in (":Tooth", ":Restoration") for n, b in boxes(c, cls)]
-    for n, b in nodes:
-        cls = c.cls(n)
-        if cls is None:
-            continue
-        p = [("select", ":Tooth" if cls == TF.Tooth else ":Restoration"), ("filter", "box", Literal(b)),
-             ("query", "class")] + ([("query", "fdi")] if cls == TF.Tooth else [])
+    """The FDI number of the present tooth in the box (user, 2026-11-03: was "What is in the box?")."""
+    for t, b in boxes(c, ":Tooth"):
+        p = [("select", ":Tooth"), ("filter", "box", Literal(b)), ("query", "fdi")]
         rows = c.run(p)
-        if len(rows) != 1:
-            continue
-        if cls == TF.Tooth:
-            if c.status.get(int(rows[0]["fdi"])) != "present":
-                continue
-            ans = f"tooth {int(rows[0]['fdi'])}"
-        else:
-            ans = c.label(cls)
-        yield Q("S11.2", T("What is in the box?"), ans, [p], "unique query(class, fdi)", [n], box=box_list(b))
+        if len(rows) == 1 and c.status.get(int(rows[0]["fdi"])) == "present":
+            yield Q("S11.2", T("Which tooth is in the box?"), int(rows[0]["fdi"]), [p], "unique query(fdi)", [t],
+                    box=box_list(b))
+
+
+@schema("S11.3")
+def s11_3(c):
+    """The class of the fixed restoration in the box: crown, bridge or implant (user, 2026-11-03). The same fact as
+    the box form of S5.4: balance.py keeps one of them per box."""
+    for f, b in boxes(c, FIXED):
+        p = [("select", FIXED), ("filter", "box", Literal(b)), ("query", "class")]
+        rows = c.run(p)
+        if len(rows) == 1:
+            yield Q("S11.3", T("What restoration is in the box?"), c.label(URIRef(rows[0]["class"])), [p],
+                    "unique query(class)", [f], box=box_list(b), options=fixed_labels(c))
 
 
 # ---- F13 treatments and pathologies (reports) ---------------------------------------------------------------
@@ -1547,6 +1560,13 @@ def generate(case, meta):
                 rec["options"] = q.options
             if sid in RARE:
                 rec["rare"] = True
+            if sid in ORDERED:
+                rec["ordered"] = True
+            if m["answer_type"] == "fdi_set":
+                rec["answer_element"] = ANSWER_ELEMENT.get(sid, "fdi")
+            if q.findings is not None:
+                rec["findings"] = q.findings
+                rec["empty"] = q.empty
             rec["frame"], rec["slots"] = q.question.frame, q.question.slots  # for the rephrasing step
             if q.box:
                 rec["box"] = q.box
@@ -1565,6 +1585,12 @@ def load_meta(path=HERE / "templates/schemas.yaml"):
     if missing:
         sys.exit(f"approved schemas with no implementation in generate.py: {missing}")
     return meta
+
+
+# the free-text schemas (F12) live in freetext.py, which imports this module: make "generate" this very module when
+# it runs as a script, so their schemas register here
+sys.modules.setdefault("generate", sys.modules[__name__])
+import freetext  # noqa: E402,F401
 
 
 def one_case(job):

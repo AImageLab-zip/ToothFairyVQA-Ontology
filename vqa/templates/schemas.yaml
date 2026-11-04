@@ -114,10 +114,11 @@ schemas:
   parameters: box of a present tooth
   frame: What type of tooth is in the box?
   program: box -> node -> query(toothType)
-  answer_type: class
+  answer_type: choice
   policy: positive
   data: mask
-  notes: The box is the tooth's segment bbox.
+  notes: 'The box is the tooth''s segment bbox. CHANGED user 2026-11-03: answer type choice (was class); options incisor /
+    canine / premolar / molar.'
   status: approved
 - id: S3.1
   family: F3
@@ -178,10 +179,11 @@ schemas:
   parameters: box of a structure
   frame: Which anatomical structure is in the box?
   program: box -> node -> query(class, side)
-  answer_type: class
+  answer_type: choice
   policy: positive
   data: mask
-  notes: 'Vocabulary: structClass x side.'
+  notes: 'Vocabulary: structClass x side. CHANGED user 2026-11-03: answer type choice (was class); options: the 9 structures
+    (mandible, maxilla, left/right alveolar, incisive canal, lingual canal, left/right maxillary sinus).'
   status: approved
 - id: S4.3
   family: F4
@@ -538,27 +540,30 @@ schemas:
   operation: identify
   tier: T2
   hops: 1
-  parameters: box of a node
-  frame: What is in the box?
-  program: box -> node -> name
-  answer_type: class
+  parameters: box of a present tooth
+  frame: Which tooth is in the box?
+  program: select(Tooth) filter(box) unique query(fdi)
+  answer_type: fdi
   policy: positive
   data: mask
-  notes: Name = class (+ FDI for teeth).
+  notes: 'Name = class (+ FDI for teeth). CHANGED user 2026-11-03: was ''What is in the box?'' (class); now the FDI number
+    of the tooth in the box; restorations moved to S11.3.'
   status: approved
+  reviewer_notes: 'user 2026-11-03: changed to ''Which tooth is in the box?''.'
 - id: S12.1
   family: F12
   operation: describe
   tier: T6
   hops: n
-  parameters: region
+  parameters: jaw
   frame: Describe the dental status of the {region}.
-  program: concatenate the answers of S1.2, S5.2, S8.1, S8.6 on the region
+  program: 'freetext.py: status of every slot (present / missing), sockets, root residues -> findings; paragraph by Claude'
   answer_type: free_text
   policy: explicit
-  data: future
-  notes: Answer assembled from elementary answers; scored per fact. Later, outside this framework.
-  status: later
+  data: mask+report
+  notes: 'NEW DESIGN user 2026-11-03: see sheet Free text.'
+  status: approved
+  reviewer_notes: 'user 2026-11-03: approved (S12 free text).'
 - id: S13.1
   family: F13
   operation: verify
@@ -698,12 +703,13 @@ schemas:
   parameters: fdi
   frame: How severe is the caries of tooth {fdi}?
   program: select(Caries) filter(at=fdi) unique query(severity)
-  answer_type: ordinal
+  answer_type: choice
   policy: exclusive
   data: report
   notes: 'NEW 2026-10-29. Data: caries 80 severe, 2 mild; sinus pathology 24 mild, 1 severe; no ''moderate''. Almost one answer.
     SUGGEST: reject. RARE CASE (kept however few, D11). OPEN FORM 2026-10-30: the options are not in the text, they stay in
-    the record''s options.'
+    the record''s options. CHANGED user 2026-11-03: ordinal merged into choice; record flag "ordered": true, options in order
+    (D16).'
   status: approved
   reviewer_notes: 'user 2026-10-30: approved as a rare case.'
 - id: S14.1
@@ -714,13 +720,14 @@ schemas:
   parameters: side
   frame: Across the mandibular body, from the tongue side to the cheek side, where does the {side} mandibular canal run?
   program: select(MandibularCanalCourse) unique query(canalPosition) relate(aboutStructure) filter(side)
-  answer_type: ordinal
+  answer_type: choice
   policy: positive
   data: report
   notes: 'NEW 2026-10-29. Data: 559 lingual, 80 central, 161 buccal; centrolingual (28) and centrobuccal (4) not asked (DECIDE:
     skip, or count them as lingual / buccal). The canal is segmented in all 527 masks. SUGGEST: approve. OPEN FORM 2026-10-30:
     the options are not in the text, they stay in the record''s options. All five report values, in order: lingual, centrolingual,
-    central, centrobuccal, buccal (rule 1, user 2026-10-30).'
+    central, centrobuccal, buccal (rule 1, user 2026-10-30). CHANGED user 2026-11-03: ordinal merged into choice; record flag
+    "ordered": true, options in order (D16).'
   status: approved
 - id: S14.2
   family: F14
@@ -910,12 +917,13 @@ schemas:
   parameters: region
   frame: How severe is the bone atrophy of {region}?
   program: select(JawAtrophy) filter(related=fdi) query(severity)
-  answer_type: ordinal
+  answer_type: choice
   policy: positive
   data: report
   notes: 'NEW 2026-10-30. 596 atrophies: 129 mild, 192 moderate, 128 severe. Region named by its teeth (''teeth 36–38''),
     or the jaw when it has one atrophy. Severity is a judgement of the radiologist. SUGGEST: approve. OPEN FORM 2026-10-30:
-    the options are not in the text, they stay in the record''s options.'
+    the options are not in the text, they stay in the record''s options. CHANGED user 2026-11-03: ordinal merged into choice;
+    record flag "ordered": true, options in order (D16).'
   status: approved
   reviewer_notes: 'user 2026-10-30: approved, without options in the question.'
 - id: S16.2
@@ -969,11 +977,12 @@ schemas:
   parameters: region
   frame: What is the Cawood–Howell class of {region}?
   program: select(JawAtrophy) filter(related=fdi) query(cawoodHowellClass)
-  answer_type: ordinal
+  answer_type: choice
   policy: positive
   data: report
   notes: 'NEW 2026-10-30. 79 values spread over 5 classes. SUGGEST: reject (too few). RARE CASE (kept however few, D11). OPEN
-    FORM 2026-10-30: the options are not in the text, they stay in the record''s options. Classes I-VI.'
+    FORM 2026-10-30: the options are not in the text, they stay in the record''s options. Classes I-VI. CHANGED user 2026-11-03:
+    ordinal merged into choice; record flag "ordered": true, options in order (D16).'
   status: approved
   reviewer_notes: 'user 2026-10-30: approved as a rare case.'
 - id: S15.4
@@ -1053,3 +1062,157 @@ schemas:
     names its teeth (assumes a report that describes one lesion describes all).'
   status: approved
   reviewer_notes: 'user 2026-10-30: approved.'
+- id: S11.3
+  family: F11
+  operation: identify
+  tier: T2
+  hops: '1'
+  parameters: box of a fixed restoration (mask)
+  frame: What restoration is in the box?
+  program: select(Crown|Bridge|Implant) filter(box) unique query(class)
+  answer_type: choice
+  policy: positive
+  data: mask
+  notes: 'NEW user 2026-11-03: crown / bridge / implant. Same fact as the box form of S5.4 (balance.py keeps one per box).'
+  status: approved
+  reviewer_notes: 'user 2026-11-03: approved.'
+- id: S12.2
+  family: F12
+  operation: describe
+  tier: T6
+  hops: n
+  parameters: fdi
+  frame: Describe tooth {fdi}.
+  program: freetext.py -> findings; paragraph by Claude (describe.py)
+  answer_type: free_text
+  policy: positive
+  data: mask+report
+  notes: 'NEW user 2026-11-03: see sheet Free text.'
+  status: approved
+  reviewer_notes: 'user 2026-11-03: approved.'
+- id: S12.3
+  family: F12
+  operation: describe
+  tier: T6
+  hops: n
+  parameters: box of a present tooth or of a fixed restoration
+  frame: Describe the tooth in the box. / Describe the restoration in the box.
+  program: freetext.py -> findings; paragraph by Claude (describe.py)
+  answer_type: free_text
+  policy: positive
+  data: mask+report
+  notes: 'NEW user 2026-11-03: see sheet Free text.'
+  status: approved
+  reviewer_notes: 'user 2026-11-03: approved.'
+- id: S12.4
+  family: F12
+  operation: describe
+  tier: T6
+  hops: n
+  parameters: jaw
+  frame: Describe the prosthetic restorations in the {region}.
+  program: freetext.py -> findings; paragraph by Claude (describe.py)
+  answer_type: free_text
+  policy: positive
+  data: mask+report
+  notes: 'NEW user 2026-11-03: see sheet Free text.'
+  status: approved
+  reviewer_notes: 'user 2026-11-03: approved.'
+- id: S12.5
+  family: F12
+  operation: describe
+  tier: T6
+  hops: n
+  parameters: jaw
+  frame: Describe the fillings and root canal treatments in the {region}.
+  program: freetext.py -> findings; paragraph by Claude (describe.py)
+  answer_type: free_text
+  policy: positive
+  data: report
+  notes: 'NEW user 2026-11-03: see sheet Free text.'
+  status: approved
+  reviewer_notes: 'user 2026-11-03: approved.'
+- id: S12.6
+  family: F12
+  operation: describe
+  tier: T6
+  hops: n
+  parameters: jaw
+  frame: Describe the caries and periapical lesions in the {region}.
+  program: freetext.py -> findings; paragraph by Claude (describe.py)
+  answer_type: free_text
+  policy: positive
+  data: report
+  notes: 'NEW user 2026-11-03: see sheet Free text.'
+  status: approved
+  reviewer_notes: 'user 2026-11-03: approved.'
+- id: S12.7
+  family: F12
+  operation: describe
+  tier: T6
+  hops: n
+  parameters: jaw
+  frame: Describe the impacted teeth in the {region}.
+  program: freetext.py -> findings; paragraph by Claude (describe.py)
+  answer_type: free_text
+  policy: positive
+  data: report+mask
+  notes: 'NEW user 2026-11-03: see sheet Free text.'
+  status: approved
+  reviewer_notes: 'user 2026-11-03: approved.'
+- id: S12.8
+  family: F12
+  operation: describe
+  tier: T6
+  hops: n
+  parameters: side
+  frame: Describe the {side} mandibular canal.
+  program: freetext.py -> findings; paragraph by Claude (describe.py)
+  answer_type: free_text
+  policy: positive
+  data: report+mask
+  notes: 'NEW user 2026-11-03: see sheet Free text.'
+  status: approved
+  reviewer_notes: 'user 2026-11-03: approved.'
+- id: S12.9
+  family: F12
+  operation: describe
+  tier: T6
+  hops: n
+  parameters: side
+  frame: Describe the {side} maxillary sinus.
+  program: freetext.py -> findings; paragraph by Claude (describe.py)
+  answer_type: free_text
+  policy: positive
+  data: report
+  notes: 'NEW user 2026-11-03: see sheet Free text.'
+  status: approved
+  reviewer_notes: 'user 2026-11-03: approved.'
+- id: S12.10
+  family: F12
+  operation: describe
+  tier: T6
+  hops: n
+  parameters: jaw
+  frame: Describe the bone of the {region}.
+  program: freetext.py -> findings; paragraph by Claude (describe.py)
+  answer_type: free_text
+  policy: positive
+  data: report
+  notes: 'NEW user 2026-11-03: see sheet Free text.'
+  status: approved
+  reviewer_notes: 'user 2026-11-03: approved.'
+- id: S12.11
+  family: F12
+  operation: describe
+  tier: T6
+  hops: n
+  parameters: jaw
+  frame: Describe the periodontal status of the {region}.
+  program: freetext.py -> findings; paragraph by Claude (describe.py)
+  answer_type: free_text
+  policy: positive
+  data: report
+  notes: 'NEW user 2026-11-03: see sheet Free text.'
+  status: approved
+  reviewer_notes: 'user 2026-11-03: approved.'

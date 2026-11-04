@@ -3,8 +3,8 @@
 
     python vqa/package.py data/vqa/v1 --out data/vqa/release/ToothFairy4-VQA-v1.0 --version 1.0
 
-Writes README.md (the dataset card), LICENSE, data/{train,val,test}.jsonl (the fields models and evaluation need),
-full/{train,val,test}.full.jsonl (every field, with programs, SPARQL and evidence, for analysis), schemas.json,
+Writes README.md (the dataset card), LICENSE, data/{train,test}.jsonl (the fields models and evaluation need),
+full/{train,test}.full.jsonl (every field, with programs, SPARQL and evidence, for analysis), schemas.json,
 splits.json, STATISTICS.md, evaluate.py and SHA256SUMS. The CBCT volumes are not included: they are ToothFairy4's,
 paired by the "case" field (user, 2026-11-02). Annotations under CC BY-NC 4.0.
 """
@@ -18,12 +18,12 @@ from pathlib import Path
 import openpyxl
 import yaml
 
-from generate import RARE
+from generate import ANSWER_ELEMENT, ORDERED, RARE  # noqa: F401
 
 HERE = Path(__file__).resolve().parent
-SPLITS = ("train", "val", "test")
-SLIM = ["id", "case", "split", "schema", "family", "tier", "operation", "hops", "answer_type", "question", "options",
-        "box", "answer", "answer_text", "question_canonical", "template", "style", "template_heldout", "rare",
+SPLITS = ("train", "test")
+SLIM = ["id", "case", "split", "schema", "family", "tier", "operation", "hops", "answer_type", "answer_element", "question", "options",
+        "ordered", "box", "answer", "answer_text", "findings", "empty", "question_canonical", "template", "style", "template_heldout", "rare",
         "levels", "evidence_boxes", "params"]
 LICENSE = """ToothFairy4-VQA {version} (question-answer annotations)
 
@@ -56,7 +56,7 @@ def schema_table(records):
         n[r["schema"]][r["split"]] += 1
         if r["answer_type"] == "class" and not r.get("options"):
             vocab[r["schema"]].add(r["answer"])
-        if r.get("options") and r["answer_type"] in ("choice", "ordinal") and r["schema"] not in options:
+        if r.get("options") and r.get("ordered") and r["schema"] not in options:
             options[r["schema"]] = r["options"]
     out = []
     for sid in sorted(n, key=lambda x: [int(t) if t.isdigit() else t for t in x[1:].replace("b", ".9").split(".")]):
@@ -65,9 +65,11 @@ def schema_table(records):
              "tier": m["tier"], "hops": m["hops"], "answer_type": m["answer_type"], "template": m["frame"],
              "negative_policy": m["policy"], "rare": sid in RARE,
              "questions": {s: n[sid][s] for s in SPLITS}}
+        if m["answer_type"] == "fdi_set":  # what one item of the list is (D18)
+            e["answer_element"] = ANSWER_ELEMENT.get(sid, "fdi")
         if sid in vocab:
             e["vocabulary"] = sorted(vocab[sid])
-        if m["answer_type"] == "ordinal" and sid in options:
+        if sid in options:  # ordered choice: the order of its options
             e["order"] = options[sid]
         out.append(e)
     return out
@@ -92,12 +94,15 @@ and phrased in several wordings.
 |---|---|---|
 """ + "\n".join(f"| {s} | {counts[s]:,} | {cases_per[s]} |" for s, cases_per in [(s, CASES) for s in SPLITS]) + f"""
 
+There is no validation split: take one from `train`, by scan (each scan is one patient; `splits.json`), for
+example 10% of the training scans stratified by series (the first letter of `case`).
+
 ## What is in the package
 
 | Path | Content |
 |---|---|
-| `data/{{train,val,test}}.jsonl` | the questions, one JSON object per line: the fields to train and evaluate |
-| `full/{{train,val,test}}.full.jsonl` | the same questions with every field: graph programs, SPARQL, evidence nodes and sources (analysis only) |
+| `data/{{train,test}}.jsonl` | the questions, one JSON object per line: the fields to train and evaluate |
+| `full/{{train,test}}.full.jsonl` | the same questions with every field: graph programs, SPARQL, evidence nodes and sources (analysis only) |
 | `schemas.json` | the {len(schemas)} question templates: family, operation, tier, answer type, counts, answer vocabularies |
 | `splits.json` | the split of every scan |
 | `STATISTICS.md` | numbers before and after balancing, per split, answer type, family, tier and schema |
@@ -117,12 +122,15 @@ answers come from them.
 | `case` | input | the scan: `ToothFairy4/<case>/cbct/volume.nii.gz` |
 | `question` | input | the question, in one of the wordings of its template |
 | `box` | input | only for "what is in the box" questions: `[imin, jmin, kmin, imax, jmax, kmax]` voxel indices (max included) |
-| `options` | input in multiple-choice evaluation | the possible answers of a choice or ordinal question; the question text does not list them |
+| `options` | input in multiple-choice evaluation | the possible answers of a choice question, in order when `ordered` is `true` (severity, canal position, Cawood–Howell); for S8.6 the choices of its items; the question text does not list them |
 | `answer` | target | the short answer, the one scored |
-| `answer_text` | optional target | the answer as a sentence, for generative training |
-| `answer_type` | evaluation | `bool`, `count`, `fdi`, `fdi_set`, `choice`, `ordinal`, `class`, `box`, `number` |
+| `answer_text` | optional target | the answer as a sentence, for generative training (free text: the paragraph itself) |
+| `findings` | free text only | the facts the paragraph states: `statement` (one atomic sentence), `class` (ontology), `subject`, `attributes`, `node`, `level`; the ground truth of a fact-level evaluation |
+| `empty` | free text only | `true` when the described district has no finding and the paragraph says so |
+| `answer_type` | evaluation | `bool`, `count`, `fdi`, `fdi_set`, `choice`, `box`, `number`, `free_text` |
+| `answer_element` | evaluation, lists only | what one item of an `fdi_set` answer is: `"fdi"` (a tooth), or a composition of answer types: `["fdi", "fdi"]` an edentulous span (first and last missing tooth, S9.2), `["fdi", "choice_set"]` a replaced tooth and what replaces it, from `options` (S8.6) |
 | `schema`, `family`, `tier`, `operation`, `hops` | breakdowns | the template and its place in the taxonomy (`schemas.json`) |
-| `template`, `style`, `template_heldout` | breakdowns | the wording used, its style (clinical / plain / terse), and `true` for a wording never used in train or val |
+| `template`, `style`, `template_heldout` | breakdowns | the wording used, its style (clinical / plain / terse), and `true` for a wording never used in train |
 | `levels` | breakdowns | evidence: A mask, B two or more sources agree, C one report, D a tooth inferred absent (unsegmented in the scanned lower jaw) |
 | `rare` | breakdowns | `true` for the rare-case schemas |
 | `question_canonical`, `params`, `evidence_boxes` | analysis | the template's original wording, its parameters, the boxes of the objects the answer rests on (never an input) |
@@ -136,6 +144,11 @@ answers come from them.
 `evaluate.py test.jsonl predictions.jsonl` scores a JSONL of `{{"id": ..., "prediction": ...}}`. The prediction is
 either the answer in the dataset's form or the model's free text ("Yes, tooth 46 is present."), which the script maps
 to the answer form: this is the **open-ended** mode. For the **multiple-choice** mode, show the `options` in the prompt.
+Lists of composite items (`answer_element` other than `"fdi"`) are scored like every list, on whole items (a span
+right only with both its ends, a replaced tooth only with all its replacements), and also by `f1_teeth`, the F1 on
+the teeth alone (the missing teeth a span covers, the replaced teeth); the script reports them in the `fdi_set`
+group and apart, as answer forms `fdi_set of ["fdi", "fdi"]` and `fdi_set of ["fdi", "choice_set"]`.
+
 Report both, plus the breakdowns the script prints: answer type, schema (macro average), family, tier, evidence level,
 series, seen vs test-only wording ({held:,} test questions use a wording never seen in training), rare cases.
 
@@ -160,11 +173,18 @@ series, seen vs test-only wording ({held:,} test questions use a wording never s
    are annotated by both mask and reports; findings only reports give are complete for presence, not for counts),
    only in scanned regions without validation warnings. Questions resting on a flagged or uncertain finding are
    dropped.
-4. **Balance.** Split by patient (70/10/20, stratified by series); one question per fact and scan (no fact asked
+4. **Balance.** Split by patient (train 80 / test 20, stratified by series; no validation split); one question per fact and scan (no fact asked
    twice in another wording or form); answers balanced per question text (yes/no 50/50 for every exact question), so a
    model answering from the text alone scores about 40% instead of 80%; at most 15,000 questions per schema.
    {rare:,} questions of rare-case schemas are kept whole however few or skewed.
-5. **Wordings.** Every template has 9 wordings: the original, 6 shared rewordings (clinical, plain, terse) used in
+5. **Descriptions.** Free-text questions ("Describe tooth 46.", "Describe the left mandibular canal.") collect
+   the findings of one district (a tooth, a boxed tooth or restoration, a jaw, a canal, a sinus) as atomic facts;
+   Claude Opus 5.5 wrote the paragraph from them, grouping related facts, and a second pass checked that it states
+   every fact and nothing else. Every description stating a finding is included (a tooth only present or missing is
+   not), at most 20 times the same question with the same findings per split; a district with nothing in it is
+   described as such only where that is known, as 5% of the descriptions. A description whose district holds a
+   flagged or uncertain finding is left out.
+6. **Wordings.** Every template has 9 wordings: the original, 6 shared rewordings (clinical, plain, terse) used in
    all splits, and 2 used only for 25% of the test questions. Rewordings were written and checked by Claude Opus 5.5
    and reviewed by the authors.
 
@@ -188,12 +208,15 @@ Contact: TODO.
 """
 
 
-FORMS = {"bool": ('`"yes"` / `"no"`', "accuracy"), "class": ("a label from the schema's vocabulary", "accuracy"),
+FORMS = {"bool": ('`"yes"` / `"no"`', "accuracy"),
+         "free_text": ("a paragraph; `findings` lists the facts it states", "fact level (e.g. RadFact); not in `evaluate.py`"),
          "box": ("6 voxel indices", "3D IoU; correct at IoU >= 0.5"),
          "count": ("integer", "exact match, mean absolute error"),
-         "choice": ("one of `options`", "accuracy"), "fdi_set": ("list of FDI numbers (or pairs)", "exact set, F1"),
+         "choice": ("one of `options`", "accuracy; ordered options also mean steps away"),
+         "fdi_set": ("list of items, each as `answer_element`: an FDI number, or a composition (`[fdi, fdi]` span, `[fdi, choice_set]`)",
+                     "exact set, F1 on items; composite items also F1 on teeth"),
          "fdi": ("FDI number", "accuracy"), "number": ("mm, 0.1 precision", "absolute error; correct within 0.5 mm"),
-         "ordinal": ("one of `options`, in order", "accuracy, mean steps away")}
+}
 CASES = None
 
 

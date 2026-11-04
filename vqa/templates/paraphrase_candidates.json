@@ -1640,18 +1640,18 @@
    "output": 2517
   }
  },
- "S11.2|What is in the box?": {
+ "S11.2|Which tooth is in the box?": {
   "schema": "S11.2",
-  "frame": "What is in the box?",
-  "n": 11027,
-  "answer_type": "class",
+  "frame": "Which tooth is in the box?",
+  "n": 10390,
+  "answer_type": "fdi",
   "problems": [],
   "items": [
    {
     "id": "w1",
     "kind": "question",
-    "text": "What structure is shown in the boxed region?",
-    "example": "What structure is shown in the boxed region?",
+    "text": "Which tooth is located within the boxed region?",
+    "example": "Which tooth is located within the boxed region?",
     "style": "clinical",
     "test_only": false,
     "judge": "same",
@@ -1660,8 +1660,8 @@
    {
     "id": "w2",
     "kind": "question",
-    "text": "Identify the structure contained within the marked box.",
-    "example": "Identify the structure contained within the marked box.",
+    "text": "Identify the tooth contained in the marked box by its FDI number.",
+    "example": "Identify the tooth contained in the marked box by its FDI number.",
     "style": "clinical",
     "test_only": false,
     "judge": "same",
@@ -1670,8 +1670,8 @@
    {
     "id": "w3",
     "kind": "question",
-    "text": "What does the boxed region contain?",
-    "example": "What does the boxed region contain?",
+    "text": "What is the FDI designation of the tooth enclosed by the box?",
+    "example": "What is the FDI designation of the tooth enclosed by the box?",
     "style": "clinical",
     "test_only": false,
     "judge": "same",
@@ -1680,18 +1680,25 @@
    {
     "id": "w4",
     "kind": "question",
-    "text": "What is located within the box shown?",
-    "example": "What is located within the box shown?",
+    "text": "Which tooth does the box shown contain?",
+    "example": "Which tooth does the box shown contain?",
     "style": "clinical",
     "test_only": false,
     "judge": "same",
-    "judge_reason": ""
+    "judge_reason": "Asks for the tooth inside the given box, with 'the box shown' as an accepted reference; the FDI answer is unchanged and the wording reads naturally.",
+    "history": [
+     {
+      "text": "Which element lies inside the box shown?",
+      "judge": "doubtful",
+      "reason": "Bare 'element' without a number could mean any structure in the box (implant, canal, bone), not necessarily a tooth."
+     }
+    ]
    },
    {
     "id": "w5",
     "kind": "question",
-    "text": "What can be seen inside the box?",
-    "example": "What can be seen inside the box?",
+    "text": "Which tooth is inside the box?",
+    "example": "Which tooth is inside the box?",
     "style": "plain",
     "test_only": false,
     "judge": "same",
@@ -1700,18 +1707,25 @@
    {
     "id": "w6",
     "kind": "question",
-    "text": "Box contents?",
-    "example": "Box contents?",
+    "text": "Boxed tooth: which FDI number?",
+    "example": "Boxed tooth: which FDI number?",
     "style": "terse",
     "test_only": false,
     "judge": "same",
-    "judge_reason": ""
+    "judge_reason": "Terse but unambiguous: it asks for the FDI number of the tooth in the box, which is the expected answer type, so the answer is unchanged.",
+    "history": [
+     {
+      "text": "Tooth in the box?",
+      "judge": "doubtful",
+      "reason": "Too terse: could be read as the yes/no question 'Is there a tooth in the box?' rather than asking which tooth."
+     }
+    ]
    },
    {
     "id": "w7",
     "kind": "question",
-    "text": "Inside the marked box, which structure is depicted?",
-    "example": "Inside the marked box, which structure is depicted?",
+    "text": "The box shown encloses a single tooth; what is its FDI number?",
+    "example": "The box shown encloses a single tooth; what is its FDI number?",
     "style": "clinical",
     "test_only": true,
     "judge": "same",
@@ -1720,8 +1734,8 @@
    {
     "id": "w8",
     "kind": "question",
-    "text": "Looking at the box on the scan, what is in it?",
-    "example": "Looking at the box on the scan, what is in it?",
+    "text": "Looking at the marked box, what number is the tooth you see inside it?",
+    "example": "Looking at the marked box, what number is the tooth you see inside it?",
     "style": "plain",
     "test_only": true,
     "judge": "same",
@@ -1730,28 +1744,1452 @@
    {
     "id": "a-any",
     "kind": "answer",
-    "text": "The structure in the box is labeled {answer}.",
-    "example": "The structure in the box is labeled tooth 33.",
+    "text": "The tooth in the box is {answer}.",
+    "example": "The tooth in the box is 33.",
     "key": "any",
     "judge": "same",
-    "judge_reason": "This is a full-sentence answer that restates the boxed structure's name, keeps the box reference and fits every answer (e.g. 'tooth 33', 'crown'). 'Labeled' is slightly annotation-flavoured but does not change the meaning.",
+    "judge_reason": ""
+   }
+  ],
+  "tokens": {
+   "input": 6379,
+   "output": 1128
+  }
+ },
+ "S11.3|What restoration is in the box?": {
+  "schema": "S11.3",
+  "frame": "What restoration is in the box?",
+  "n": 637,
+  "answer_type": "choice",
+  "problems": [],
+  "items": [
+   {
+    "id": "w1",
+    "kind": "question",
+    "text": "What type of restoration is located within the boxed region?",
+    "example": "What type of restoration is located within the boxed region?",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w2",
+    "kind": "question",
+    "text": "Which restoration is present in the marked box?",
+    "example": "Which restoration is present in the marked box?",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w3",
+    "kind": "question",
+    "text": "Identify the restoration contained in the box shown.",
+    "example": "Identify the restoration contained in the box shown.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w4",
+    "kind": "question",
+    "text": "What kind of prosthetic restoration occupies the boxed area?",
+    "example": "What kind of prosthetic restoration occupies the boxed area?",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w5",
+    "kind": "question",
+    "text": "What kind of restoration is in the box?",
+    "example": "What kind of restoration is in the box?",
+    "style": "plain",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": "Adding 'kind of' only makes explicit that the question asks for the restoration type. It refers to the same box, lists no answers and has the same answer.",
     "history": [
      {
-      "text": "The structure in the box is labeled {answer}.",
+      "text": "What sort of dental work is inside the box?",
       "judge": "doubtful",
-      "reason": "'is labeled' suggests a visible annotation or label on the scan rather than plainly stating what the structure is; 'The structure in the box is {answer}.' would be cleaner."
-     },
+      "reason": "'Dental work' is broader than 'restoration' and invites answers such as filling, root canal treatment or orthodontic appliance."
+     }
+    ]
+   },
+   {
+    "id": "w6",
+    "kind": "question",
+    "text": "Restoration type in the box?",
+    "example": "Restoration type in the box?",
+    "style": "terse",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w7",
+    "kind": "question",
+    "text": "Inside the marked box, what kind of restoration can be seen?",
+    "example": "Inside the marked box, what kind of restoration can be seen?",
+    "style": "plain",
+    "test_only": true,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w8",
+    "kind": "question",
+    "text": "The boxed region contains which type of restoration?",
+    "example": "The boxed region contains which type of restoration?",
+    "style": "clinical",
+    "test_only": true,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "a-any",
+    "kind": "answer",
+    "text": "The restoration type in the box is {answer}.",
+    "example": "The restoration type in the box is crown.",
+    "key": "any",
+    "judge": "same",
+    "judge_reason": "States the queried class for the boxed region and reads naturally with crown, bridge or implant filled in.",
+    "history": [
      {
-      "text": "The structure inside the box is {answer}.",
+      "text": "The restoration in the box is a {answer}.",
       "judge": "doubtful",
-      "reason": "The answer sentence is faithful for tooth answers (\"…is tooth 33\"). But frequent non-tooth answers like \"crown\" yield the ungrammatical \"The structure inside the box is crown.\" It does not read naturally for every answer value."
+      "reason": "The fixed article 'a' yields the ungrammatical 'a implant' for the frequent answer 'implant'."
      }
     ]
    }
   ],
   "tokens": {
-   "input": 9237,
-   "output": 2665
+   "input": 6549,
+   "output": 1519
+  }
+ },
+ "S12.10|Describe the bone of the {region}.": {
+  "schema": "S12.10",
+  "frame": "Describe the bone of the {region}.",
+  "n": 406,
+  "answer_type": "free_text",
+  "problems": [],
+  "items": [
+   {
+    "id": "w1",
+    "kind": "question",
+    "text": "Describe the osseous structures of the {region}.",
+    "example": "Describe the osseous structures of the lower jaw.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w2",
+    "kind": "question",
+    "text": "Provide a description of the bone in the {region}.",
+    "example": "Provide a description of the bone in the lower jaw.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w3",
+    "kind": "question",
+    "text": "How does the bone of the {region} appear on this scan?",
+    "example": "How does the bone of the lower jaw appear on this scan?",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w4",
+    "kind": "question",
+    "text": "Characterize the bone of the {region}.",
+    "example": "Characterize the bone of the lower jaw.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w5",
+    "kind": "question",
+    "text": "What does the bone in the {region} look like?",
+    "example": "What does the bone in the lower jaw look like?",
+    "style": "plain",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w6",
+    "kind": "question",
+    "text": "Bone of the {region}: describe.",
+    "example": "Bone of the lower jaw: describe.",
+    "style": "terse",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w7",
+    "kind": "question",
+    "text": "In the {region}, what is the bone like on this scan?",
+    "example": "In the lower jaw, what is the bone like on this scan?",
+    "style": "plain",
+    "test_only": true,
+    "judge": "same",
+    "judge_reason": "Asks for an open description of the bone in the named jaw. The scope and the free-text answer are unchanged, and it reads naturally for both slot values.",
+    "history": [
+     {
+      "text": "Please explain in simple terms how the bone of the {region} looks.",
+      "judge": "doubtful",
+      "reason": "'In simple terms' asks for a lay-language explanation, which changes the expected register of the free-text answer."
+     }
+    ]
+   },
+   {
+    "id": "w8",
+    "kind": "question",
+    "text": "Findings for the bone of the {region}?",
+    "example": "Findings for the bone of the lower jaw?",
+    "style": "terse",
+    "test_only": true,
+    "judge": "same",
+    "judge_reason": ""
+   }
+  ],
+  "tokens": {
+   "input": 6151,
+   "output": 1585
+  }
+ },
+ "S12.11|Describe the periodontal status of the {region}.": {
+  "schema": "S12.11",
+  "frame": "Describe the periodontal status of the {region}.",
+  "n": 170,
+  "answer_type": "free_text",
+  "problems": [],
+  "items": [
+   {
+    "id": "w1",
+    "kind": "question",
+    "text": "Characterize the periodontal condition of the {region}.",
+    "example": "Characterize the periodontal condition of the lower jaw.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w2",
+    "kind": "question",
+    "text": "Provide a description of the periodontal status of the {region}.",
+    "example": "Provide a description of the periodontal status of the lower jaw.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w3",
+    "kind": "question",
+    "text": "What is the periodontal status of the {region}?",
+    "example": "What is the periodontal status of the lower jaw?",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w4",
+    "kind": "question",
+    "text": "Describe the condition of the periodontium in the {region}.",
+    "example": "Describe the condition of the periodontium in the lower jaw.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": "The condition of the periodontium is the periodontal status. It is a natural, faithful paraphrase for both jaws.",
+    "history": [
+     {
+      "text": "Summarize the periodontal findings in the {region}.",
+      "judge": "doubtful",
+      "reason": "'Findings' presupposes that pathology exists and invites listing only abnormalities, not a description of the overall status."
+     }
+    ]
+   },
+   {
+    "id": "w5",
+    "kind": "question",
+    "text": "Describe the state of the bone and tissues that support the teeth in the {region}.",
+    "example": "Describe the state of the bone and tissues that support the teeth in the lower jaw.",
+    "style": "plain",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": "It spells out the periodontium as the bone and tissues that support the teeth. It is still a describe request about the same structures in the same jaw.",
+    "history": [
+     {
+      "text": "Describe the health of the gums and the bone supporting the teeth in the {region}.",
+      "judge": "doubtful",
+      "reason": "Gingiva is soft tissue that CBCT barely shows. The paraphrase shifts the focus to gum health instead of periodontal status as assessed radiographically."
+     }
+    ]
+   },
+   {
+    "id": "w6",
+    "kind": "question",
+    "text": "Periodontal status of the {region}?",
+    "example": "Periodontal status of the lower jaw?",
+    "style": "terse",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w7",
+    "kind": "question",
+    "text": "Looking at the {region}, in what condition are the gums and bone that hold the teeth in place?",
+    "example": "Looking at the lower jaw, in what condition are the gums and bone that hold the teeth in place?",
+    "style": "plain",
+    "test_only": true,
+    "judge": "same",
+    "judge_reason": "A plain-language paraphrase of 'periodontal status': the gums and the bone holding the teeth are the periodontium. It keeps the region slot and the open, descriptive request, and reads naturally.",
+    "history": [
+     {
+      "text": "How do the gums and the bone holding the teeth look in the {region}?",
+      "judge": "doubtful",
+      "reason": "Asks how the gums look, which CBCT cannot really show. The informal phrasing also drifts from the periodontal status assessment."
+     },
+     {
+      "text": "How healthy is the support around the teeth of the {region}, including the surrounding bone?",
+      "judge": "doubtful",
+      "reason": "'How healthy is' turns the free description into an evaluative question that invites a rating. 'Support around the teeth' is vague and does not clearly mean the periodontium."
+     }
+    ]
+   },
+   {
+    "id": "w8",
+    "kind": "question",
+    "text": "In the {region}, what is the condition of the periodontium?",
+    "example": "In the lower jaw, what is the condition of the periodontium?",
+    "style": "clinical",
+    "test_only": true,
+    "judge": "same",
+    "judge_reason": ""
+   }
+  ],
+  "tokens": {
+   "input": 9577,
+   "output": 2688
+  }
+ },
+ "S12.1|Describe the dental status of the {region}.": {
+  "schema": "S12.1",
+  "frame": "Describe the dental status of the {region}.",
+  "n": 503,
+  "answer_type": "free_text",
+  "problems": [],
+  "items": [
+   {
+    "id": "w1",
+    "kind": "question",
+    "text": "Summarize the dental status of the {region}.",
+    "example": "Summarize the dental status of the lower jaw.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w2",
+    "kind": "question",
+    "text": "Give an overview of the dentition in the {region}.",
+    "example": "Give an overview of the dentition in the lower jaw.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w3",
+    "kind": "question",
+    "text": "Report the dental status of the {region}.",
+    "example": "Report the dental status of the lower jaw.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w4",
+    "kind": "question",
+    "text": "What is the dental status of the {region}?",
+    "example": "What is the dental status of the lower jaw?",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w5",
+    "kind": "question",
+    "text": "Describe the state of the teeth in the {region}.",
+    "example": "Describe the state of the teeth in the lower jaw.",
+    "style": "plain",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w6",
+    "kind": "question",
+    "text": "Dental status, {region}?",
+    "example": "Dental status, lower jaw?",
+    "style": "terse",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w7",
+    "kind": "question",
+    "text": "In the {region}, what is the status of each tooth position?",
+    "example": "In the lower jaw, what is the status of each tooth position?",
+    "style": "clinical",
+    "test_only": true,
+    "judge": "same",
+    "judge_reason": "Asking for the status of each tooth position in the named jaw matches what the answer is built from: present, missing, socket or root residue per slot. It reads naturally and fits both values. The answer remains a free-text description of the jaw's dental status.",
+    "history": [
+     {
+      "text": "Walk me through the condition of the teeth in the {region}.",
+      "judge": "doubtful",
+      "reason": "'Condition of the teeth' suggests pathology such as caries or restorations rather than the presence/missing/socket/root-residue status the answer covers. 'Walk me through' is also overly conversational."
+     },
+     {
+      "text": "In the {region}, which teeth are there and which are missing?",
+      "judge": "different",
+      "reason": "The original asks for a full description of dental status, which also covers sockets and root residues. The rewording asks only which teeth are present and which are missing, so it narrows the question and the reference paragraph would no longer match."
+     },
+     {
+      "text": "Looking at the {region}, what is the overall state of the teeth?",
+      "judge": "doubtful",
+      "reason": "'Overall state of the teeth' invites a general summary or health/quality judgement (e.g. good or poor condition). The answer is a dental status listing, slot by slot, of present and missing teeth, sockets and root residues. The wording also centres on the teeth that are there and may leave out missing slots."
+     },
+     {
+      "text": "Going tooth by tooth through the {region}, which teeth are there and which are missing, including any empty sockets or leftover roots?",
+      "judge": "doubtful",
+      "reason": "It covers the same content the program computes (present/missing teeth, sockets, root remnants), but it changes the open request 'describe the dental status' into a guided checklist. Naming the finding categories hints at the answer structure, against the open-ended convention, and narrows 'dental status' to those categories. 'Tooth by tooth' also dictates a format the original does not."
+     },
+     {
+      "text": "In plain words, what shape are the teeth in the {region} in?",
+      "judge": "doubtful",
+      "reason": "'What shape are the teeth in' could be read literally as tooth shape (morphology) rather than dental status. The doubled 'in' is clumsy. 'In plain words' adds a style constraint, and 'the teeth' plays down missing slots, sockets and root residues, which the status description covers."
+     },
+     {
+      "text": "Going through the {region}, which teeth are still there, and which are missing or only partly left?",
+      "judge": "doubtful",
+      "reason": "Narrows the open 'describe the dental status' into a list of present, missing and partly-left teeth. It leaves out findings such as sockets that the answer paragraph covers, and 'only partly left' is a vague stand-in for root residues, so the expected free-text answer may not match."
+     },
+     {
+      "text": "Looking at the {region}, how would you describe the condition of the teeth overall in simple words?",
+      "judge": "different",
+      "reason": "'Condition of the teeth overall in simple words' asks for a vague lay summary of the teeth present. The original asks for the dental status of the jaw: per-position present/missing teeth, empty sockets and root residues. Both the scope and the expected answer style change."
+     },
+     {
+      "text": "Going through the {region}, describe the state of its teeth in everyday language.",
+      "judge": "doubtful",
+      "reason": "Adds a style requirement ('in everyday language') that the original does not have, so the expected answer may differ from the clinical findings paragraph. 'State of its teeth' may also underweight missing slots, sockets and root residues. 'Going through the...' reads slightly awkwardly."
+     },
+     {
+      "text": "What's the overall situation with the teeth in the {region}?",
+      "judge": "doubtful",
+      "reason": "'Overall situation with the teeth' is vague and invites a coarse summary. The answer is a slot-by-slot status (present/missing, sockets, root residues), and 'the teeth' may read as covering only the teeth that are present, not the gaps. The casual phrasing also loses the clinical sense of 'dental status'."
+     },
+     {
+      "text": "Looking at the {region}, explain in simple words what condition the teeth are in.",
+      "judge": "doubtful",
+      "reason": "'What condition the teeth are in' shifts the focus to the health of the teeth that are present (decay, wear). It loses the per-slot status the answer covers: present or missing teeth, empty sockets, root remnants. 'In simple words' also asks for a lay register that conflicts with the technical findings paragraph."
+     },
+     {
+      "text": "What's the overall picture of the teeth in the {region}?",
+      "judge": "doubtful",
+      "reason": "'Overall picture of the teeth' is vague and invites a general impression, not the slot-by-slot dental status (present/missing, sockets, root residues) the answer gives. Focusing on 'the teeth' can also seem to leave out missing teeth and empty sockets."
+     }
+    ]
+   },
+   {
+    "id": "w8",
+    "kind": "question",
+    "text": "For the {region}, provide a description of the current dentition status.",
+    "example": "For the lower jaw, provide a description of the current dentition status.",
+    "style": "clinical",
+    "test_only": true,
+    "judge": "same",
+    "judge_reason": ""
+   }
+  ],
+  "tokens": {
+   "input": 37134,
+   "output": 8474
+  }
+ },
+ "S12.2|Describe tooth {fdi}.": {
+  "schema": "S12.2",
+  "frame": "Describe tooth {fdi}.",
+  "n": 11363,
+  "answer_type": "free_text",
+  "problems": [],
+  "items": [
+   {
+    "id": "w1",
+    "kind": "question",
+    "text": "Provide a radiographic description of tooth {fdi}.",
+    "example": "Provide a radiographic description of tooth 48.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w2",
+    "kind": "question",
+    "text": "Describe the radiographic findings for element {fdi}.",
+    "example": "Describe the radiographic findings for element 48.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w3",
+    "kind": "question",
+    "text": "Give a description of the {fdi} as seen on this CBCT.",
+    "example": "Give a description of the 48 as seen on this CBCT.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w4",
+    "kind": "question",
+    "text": "Summarize the appearance of tooth {fdi} on this scan.",
+    "example": "Summarize the appearance of tooth 48 on this scan.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w5",
+    "kind": "question",
+    "text": "What does tooth {fdi} look like on this scan?",
+    "example": "What does tooth 48 look like on this scan?",
+    "style": "plain",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w6",
+    "kind": "question",
+    "text": "Tooth {fdi}: description?",
+    "example": "Tooth 48: description?",
+    "style": "terse",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w7",
+    "kind": "question",
+    "text": "What is the radiographic appearance of the {fdi}?",
+    "example": "What is the radiographic appearance of the 48?",
+    "style": "clinical",
+    "test_only": true,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w8",
+    "kind": "question",
+    "text": "Tell me what this scan shows for tooth {fdi}.",
+    "example": "Tell me what this scan shows for tooth 48.",
+    "style": "plain",
+    "test_only": true,
+    "judge": "same",
+    "judge_reason": "Asking what the scan shows for tooth {fdi} requests the same free-text description of that tooth's findings. It names the tooth by FDI number, adds no constraints, and reads naturally.",
+    "history": [
+     {
+      "text": "In simple words, what can be seen about tooth {fdi} on this scan?",
+      "judge": "doubtful",
+      "reason": "'In simple words' asks for a lay-language answer, which the generated radiological paragraph may not match. 'what can be seen about' is also awkward."
+     }
+    ]
+   }
+  ],
+  "tokens": {
+   "input": 6328,
+   "output": 1774
+  }
+ },
+ "S12.3|Describe the restoration in the box.": {
+  "schema": "S12.3",
+  "frame": "Describe the restoration in the box.",
+  "n": 456,
+  "answer_type": "free_text",
+  "problems": [],
+  "items": [
+   {
+    "id": "w1",
+    "kind": "question",
+    "text": "Describe the restoration within the boxed region.",
+    "example": "Describe the restoration within the boxed region.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w2",
+    "kind": "question",
+    "text": "Provide a description of the restoration shown in the marked box.",
+    "example": "Provide a description of the restoration shown in the marked box.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w3",
+    "kind": "question",
+    "text": "Characterize the restoration contained in the box.",
+    "example": "Characterize the restoration contained in the box.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w4",
+    "kind": "question",
+    "text": "Give a radiographic description of the restoration in the box shown.",
+    "example": "Give a radiographic description of the restoration in the box shown.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w5",
+    "kind": "question",
+    "text": "Please describe the restoration inside the box.",
+    "example": "Please describe the restoration inside the box.",
+    "style": "plain",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": "Polite form of the same request, still about the restoration in the box; the answer is unchanged.",
+    "history": [
+     {
+      "text": "Can you describe the filling or other dental work inside the box?",
+      "judge": "doubtful",
+      "reason": "'Filling or other dental work' is broader than 'restoration' and could take in implants, orthodontic appliances and the like. The 'Can you' framing also invites a yes/no reply."
+     }
+    ]
+   },
+   {
+    "id": "w6",
+    "kind": "question",
+    "text": "Restoration in box: describe.",
+    "example": "Restoration in box: describe.",
+    "style": "terse",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w7",
+    "kind": "question",
+    "text": "Looking at the marked box, what can be said about the restoration there?",
+    "example": "Looking at the marked box, what can be said about the restoration there?",
+    "style": "plain",
+    "test_only": true,
+    "judge": "same",
+    "judge_reason": "Keeps the reference to the marked box and still asks for a free description of the restoration there; reads naturally.",
+    "history": [
+     {
+      "text": "What does the restoration located in the marked box look like on this scan?",
+      "judge": "doubtful",
+      "reason": "'What does it look like' narrows the request to visual appearance. A description of the restoration also covers its type, extent and location."
+     }
+    ]
+   },
+   {
+    "id": "w8",
+    "kind": "question",
+    "text": "For the boxed region, report the findings regarding the restoration present there.",
+    "example": "For the boxed region, report the findings regarding the restoration present there.",
+    "style": "clinical",
+    "test_only": true,
+    "judge": "same",
+    "judge_reason": ""
+   }
+  ],
+  "tokens": {
+   "input": 6173,
+   "output": 1195
+  }
+ },
+ "S12.3|Describe the tooth in the box.": {
+  "schema": "S12.3",
+  "frame": "Describe the tooth in the box.",
+  "n": 7835,
+  "answer_type": "free_text",
+  "problems": [],
+  "items": [
+   {
+    "id": "w1",
+    "kind": "question",
+    "text": "Describe the tooth within the boxed region.",
+    "example": "Describe the tooth within the boxed region.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w2",
+    "kind": "question",
+    "text": "Provide a radiographic description of the tooth in the marked box.",
+    "example": "Provide a radiographic description of the tooth in the marked box.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w3",
+    "kind": "question",
+    "text": "Characterize the tooth enclosed by the box shown.",
+    "example": "Characterize the tooth enclosed by the box shown.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w4",
+    "kind": "question",
+    "text": "Give a description of the tooth contained in the box.",
+    "example": "Give a description of the tooth contained in the box.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w5",
+    "kind": "question",
+    "text": "Please describe the tooth shown inside the box.",
+    "example": "Please describe the tooth shown inside the box.",
+    "style": "plain",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": "This is a polite paraphrase that still refers to the box and asks for the same open-ended description of the tooth, so the answer is unchanged.",
+    "history": [
+     {
+      "text": "What can you see about the tooth inside the box? Please describe it.",
+      "judge": "doubtful",
+      "reason": "Clumsy two-part phrasing; 'What can you see about the tooth' is unnatural, though the request is the same."
+     }
+    ]
+   },
+   {
+    "id": "w6",
+    "kind": "question",
+    "text": "Boxed tooth: describe.",
+    "example": "Boxed tooth: describe.",
+    "style": "terse",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w7",
+    "kind": "question",
+    "text": "Looking at the marked box, how would the tooth inside it be described radiographically?",
+    "example": "Looking at the marked box, how would the tooth inside it be described radiographically?",
+    "style": "clinical",
+    "test_only": true,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w8",
+    "kind": "question",
+    "text": "Tell me what the tooth in the box looks like on this scan.",
+    "example": "Tell me what the tooth in the box looks like on this scan.",
+    "style": "plain",
+    "test_only": true,
+    "judge": "same",
+    "judge_reason": ""
+   }
+  ],
+  "tokens": {
+   "input": 6062,
+   "output": 862
+  }
+ },
+ "S12.4|Describe the prosthetic restorations in the {region}.": {
+  "schema": "S12.4",
+  "frame": "Describe the prosthetic restorations in the {region}.",
+  "n": 642,
+  "answer_type": "free_text",
+  "problems": [],
+  "items": [
+   {
+    "id": "w1",
+    "kind": "question",
+    "text": "Describe the prosthetic work present in the {region}.",
+    "example": "Describe the prosthetic work present in the lower jaw.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w2",
+    "kind": "question",
+    "text": "Give a description of the prosthetic restorations in the {region}.",
+    "example": "Give a description of the prosthetic restorations in the lower jaw.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w3",
+    "kind": "question",
+    "text": "Characterize the prosthetic restorations seen in the {region}.",
+    "example": "Characterize the prosthetic restorations seen in the lower jaw.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w4",
+    "kind": "question",
+    "text": "Provide a radiographic description of the prosthetic restorations in the {region}.",
+    "example": "Provide a radiographic description of the prosthetic restorations in the lower jaw.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w5",
+    "kind": "question",
+    "text": "Tell me about the prosthetic dental work in the {region}.",
+    "example": "Tell me about the prosthetic dental work in the lower jaw.",
+    "style": "plain",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w6",
+    "kind": "question",
+    "text": "Describe {region} prosthetic restorations.",
+    "example": "Describe lower jaw prosthetic restorations.",
+    "style": "terse",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w7",
+    "kind": "question",
+    "text": "For the {region}, report on the prosthetic restorations and their characteristics.",
+    "example": "For the lower jaw, report on the prosthetic restorations and their characteristics.",
+    "style": "clinical",
+    "test_only": true,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w8",
+    "kind": "question",
+    "text": "What prosthetic dental work is there in the {region}, and what does it look like?",
+    "example": "What prosthetic dental work is there in the lower jaw, and what does it look like?",
+    "style": "plain",
+    "test_only": true,
+    "judge": "same",
+    "judge_reason": ""
+   }
+  ],
+  "tokens": {
+   "input": 3348,
+   "output": 1554
+  }
+ },
+ "S12.5|Describe the fillings and root canal treatments in the {region}.": {
+  "schema": "S12.5",
+  "frame": "Describe the fillings and root canal treatments in the {region}.",
+  "n": 887,
+  "answer_type": "free_text",
+  "problems": [],
+  "items": [
+   {
+    "id": "w1",
+    "kind": "question",
+    "text": "Describe the fillings and endodontic treatments seen in the {region}.",
+    "example": "Describe the fillings and endodontic treatments seen in the lower jaw.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w2",
+    "kind": "question",
+    "text": "Report the fillings and root canal treatments visible in the {region}.",
+    "example": "Report the fillings and root canal treatments visible in the lower jaw.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w3",
+    "kind": "question",
+    "text": "Give a description of the fillings and root canal treatments present in the {region}.",
+    "example": "Give a description of the fillings and root canal treatments present in the lower jaw.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w4",
+    "kind": "question",
+    "text": "For the {region}, describe the existing fillings and root canal treatments.",
+    "example": "For the lower jaw, describe the existing fillings and root canal treatments.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w5",
+    "kind": "question",
+    "text": "Tell me about the fillings and root canal treatments in the {region}.",
+    "example": "Tell me about the fillings and root canal treatments in the lower jaw.",
+    "style": "plain",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w6",
+    "kind": "question",
+    "text": "Describe fillings and endodontic treatment, {region}.",
+    "example": "Describe fillings and endodontic treatment, lower jaw.",
+    "style": "terse",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w7",
+    "kind": "question",
+    "text": "What fillings and endodontic treatments are present in the {region}?",
+    "example": "What fillings and endodontic treatments are present in the lower jaw?",
+    "style": "clinical",
+    "test_only": true,
+    "judge": "same",
+    "judge_reason": "'Endodontic treatments' is a standard synonym for root canal treatments. Asking what is present in the jaw requests the same free-text description of these findings, keeping the same region.",
+    "history": [
+     {
+      "text": "What fillings and root canal treatments does the {region} show?",
+      "judge": "doubtful",
+      "reason": "'What fillings... does it show' asks for an enumeration rather than a description, so it could invite a bare list instead of the descriptive paragraph."
+     },
+     {
+      "text": "How do the fillings and root canal treatments in the {region} appear?",
+      "judge": "doubtful",
+      "reason": "'How do ... appear?' narrows the request to radiographic appearance (e.g. radiopacity, shape). The original asks for a general description, which includes which teeth are treated and to what extent, so the expected paragraph may differ."
+     }
+    ]
+   },
+   {
+    "id": "w8",
+    "kind": "question",
+    "text": "What fillings and root canal treatments does the {region} have?",
+    "example": "What fillings and root canal treatments does the lower jaw have?",
+    "style": "plain",
+    "test_only": true,
+    "judge": "same",
+    "judge_reason": "It asks for the same findings in the same jaw and reads naturally. It invites the same free-text description.",
+    "history": [
+     {
+      "text": "Looking at the {region}, what fillings and root canal treatments are there?",
+      "judge": "doubtful",
+      "reason": "'What... are there' reads as an enumeration or existence question rather than a request for a description."
+     },
+     {
+      "text": "In the {region}, what do the fillings and root canal treatments look like?",
+      "judge": "doubtful",
+      "reason": "'What do they look like' likewise narrows to visual appearance rather than a full description of the treatments present (which teeth, extent, quality), so the expected free-text answer may differ."
+     }
+    ]
+   }
+  ],
+  "tokens": {
+   "input": 9797,
+   "output": 3445
+  }
+ },
+ "S12.6|Describe the caries and periapical lesions in the {region}.": {
+  "schema": "S12.6",
+  "frame": "Describe the caries and periapical lesions in the {region}.",
+  "n": 796,
+  "answer_type": "free_text",
+  "problems": [],
+  "items": [
+   {
+    "id": "w1",
+    "kind": "question",
+    "text": "Describe any carious lesions and periapical lesions present in the {region}.",
+    "example": "Describe any carious lesions and periapical lesions present in the lower jaw.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w2",
+    "kind": "question",
+    "text": "Provide a description of the caries and periapical pathology in the {region}.",
+    "example": "Provide a description of the caries and periapical pathology in the lower jaw.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w3",
+    "kind": "question",
+    "text": "Characterize the carious and periapical lesions seen in the {region}.",
+    "example": "Characterize the carious and periapical lesions seen in the lower jaw.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w4",
+    "kind": "question",
+    "text": "Report the findings of caries and periapical lesions in the {region}.",
+    "example": "Report the findings of caries and periapical lesions in the lower jaw.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w5",
+    "kind": "question",
+    "text": "Describe the tooth decay and any lesions around the root tips in the {region}.",
+    "example": "Describe the tooth decay and any lesions around the root tips in the lower jaw.",
+    "style": "plain",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": "'Tooth decay' means caries and 'lesions around the root tips' means periapical lesions. The question asks for the same description of the same jaw.",
+    "history": [
+     {
+      "text": "Describe the cavities and the infections or lesions at the root tips in the {region}.",
+      "judge": "doubtful",
+      "reason": "'infections or lesions at the root tips' adds infections, which broadens the scope beyond periapical lesions. 'Cavities' is also a looser lay term for caries."
+     }
+    ]
+   },
+   {
+    "id": "w6",
+    "kind": "question",
+    "text": "Caries and periapical lesions in the {region}: describe.",
+    "example": "Caries and periapical lesions in the lower jaw: describe.",
+    "style": "terse",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": "A terse, report-style form of the same request. It names the same findings and the same jaw, so it cannot be read as a different question.",
+    "history": [
+     {
+      "text": "{region}: caries and periapical lesions, describe.",
+      "judge": "doubtful",
+      "reason": "The trailing ', describe.' is an unnatural word order, and the filled sentence starts with a lowercase letter ('lower jaw:'). The meaning is preserved."
+     }
+    ]
+   },
+   {
+    "id": "w7",
+    "kind": "question",
+    "text": "For the {region}, what caries and periapical lesions are visible, and what do they look like?",
+    "example": "For the lower jaw, what caries and periapical lesions are visible, and what do they look like?",
+    "style": "clinical",
+    "test_only": true,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w8",
+    "kind": "question",
+    "text": "What tooth decay and what lesions around the root tips can be seen in the {region}? Please describe them.",
+    "example": "What tooth decay and what lesions around the root tips can be seen in the lower jaw? Please describe them.",
+    "style": "plain",
+    "test_only": true,
+    "judge": "same",
+    "judge_reason": ""
+   }
+  ],
+  "tokens": {
+   "input": 6609,
+   "output": 1433
+  }
+ },
+ "S12.7|Describe the impacted teeth in the {region}.": {
+  "schema": "S12.7",
+  "frame": "Describe the impacted teeth in the {region}.",
+  "n": 246,
+  "answer_type": "free_text",
+  "problems": [],
+  "items": [
+   {
+    "id": "w1",
+    "kind": "question",
+    "text": "Provide a description of the impacted teeth in the {region}.",
+    "example": "Provide a description of the impacted teeth in the lower jaw.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w2",
+    "kind": "question",
+    "text": "Characterize the impacted teeth seen in the {region}.",
+    "example": "Characterize the impacted teeth seen in the lower jaw.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w3",
+    "kind": "question",
+    "text": "Detail the findings for the impacted teeth in the {region}.",
+    "example": "Detail the findings for the impacted teeth in the lower jaw.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": "'Detail the findings for' is a natural equivalent of 'describe'. It asks for the same description of impacted teeth in the same jaw.",
+    "history": [
+     {
+      "text": "Describe the impacted dentition present in the {region}.",
+      "judge": "doubtful",
+      "reason": "'Impacted dentition' is an awkward term. Dentition means the whole set of teeth, so it reads oddly as a reference to the individual impacted teeth."
+     },
+     {
+      "text": "Describe the radiographic appearance of the impacted teeth in the {region}.",
+      "judge": "doubtful",
+      "reason": "Asking for the 'radiographic appearance' shifts the focus toward imaging characteristics (density, follicle, outline) rather than a general description of the impacted teeth, such as which teeth, their position and their relations. The expected paragraph may differ."
+     }
+    ]
+   },
+   {
+    "id": "w4",
+    "kind": "question",
+    "text": "Give a radiographic description of the impacted teeth in the {region}.",
+    "example": "Give a radiographic description of the impacted teeth in the lower jaw.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w5",
+    "kind": "question",
+    "text": "Describe the teeth in the {region} that are stuck and have not come through properly.",
+    "example": "Describe the teeth in the lower jaw that are stuck and have not come through properly.",
+    "style": "plain",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w6",
+    "kind": "question",
+    "text": "Impacted teeth in the {region}: describe.",
+    "example": "Impacted teeth in the lower jaw: describe.",
+    "style": "terse",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w7",
+    "kind": "question",
+    "text": "What does the scan show about the impacted teeth in the {region}?",
+    "example": "What does the scan show about the impacted teeth in the lower jaw?",
+    "style": "plain",
+    "test_only": true,
+    "judge": "same",
+    "judge_reason": "Open request for a description of the impacted teeth in the given jaw. It keeps the same scope and presupposition and reads naturally for both region values.",
+    "history": [
+     {
+      "text": "Looking at the {region}, tell me what the teeth that are stuck and never fully came in look like.",
+      "judge": "doubtful",
+      "reason": "'What they look like' narrows the request to appearance and may skip position or angulation. The phrasing is also rambling."
+     },
+     {
+      "text": "In the {region}, which teeth are stuck and haven't come in properly, and how are they positioned?",
+      "judge": "doubtful",
+      "reason": "'Stuck and haven't come in properly' is a loose lay gloss that could also cover malpositioned or ectopically erupted teeth, so it is broader than 'impacted'. It also narrows the requested description to identity and position only."
+     },
+     {
+      "text": "Looking at the {region}, please describe the impacted teeth, meaning the teeth that are blocked from coming in.",
+      "judge": "doubtful",
+      "reason": "The added lay gloss 'blocked from coming in' redefines impaction and could shift its scope (e.g. partially erupted impacted teeth). It is also wordy and less natural than the original."
+     }
+    ]
+   },
+   {
+    "id": "w8",
+    "kind": "question",
+    "text": "For the {region}, summarize the radiographic findings on the impacted teeth.",
+    "example": "For the lower jaw, summarize the radiographic findings on the impacted teeth.",
+    "style": "clinical",
+    "test_only": true,
+    "judge": "same",
+    "judge_reason": ""
+   }
+  ],
+  "tokens": {
+   "input": 12861,
+   "output": 3477
+  }
+ },
+ "S12.8|Describe the {side} mandibular canal.": {
+  "schema": "S12.8",
+  "frame": "Describe the {side} mandibular canal.",
+  "n": 1177,
+  "answer_type": "free_text",
+  "problems": [],
+  "items": [
+   {
+    "id": "w1",
+    "kind": "question",
+    "text": "Provide a description of the {side} mandibular canal.",
+    "example": "Provide a description of the right mandibular canal.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w2",
+    "kind": "question",
+    "text": "Characterize the {side} mandibular canal on this CBCT.",
+    "example": "Characterize the right mandibular canal on this CBCT.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w3",
+    "kind": "question",
+    "text": "Report the findings for the {side} mandibular canal.",
+    "example": "Report the findings for the right mandibular canal.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w4",
+    "kind": "question",
+    "text": "Describe the {side} inferior alveolar canal.",
+    "example": "Describe the right inferior alveolar canal.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w5",
+    "kind": "question",
+    "text": "Describe the nerve canal running through the {side} side of the lower jaw.",
+    "example": "Describe the nerve canal running through the right side of the lower jaw.",
+    "style": "plain",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w6",
+    "kind": "question",
+    "text": "Describe: {side} mandibular canal.",
+    "example": "Describe: right mandibular canal.",
+    "style": "terse",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w7",
+    "kind": "question",
+    "text": "What is the radiographic appearance of the {side} mandibular canal?",
+    "example": "What is the radiographic appearance of the right mandibular canal?",
+    "style": "clinical",
+    "test_only": true,
+    "judge": "same",
+    "judge_reason": "On a scan, asking for the radiographic appearance of the canal is the same open-ended request for a description of its findings. The side slot keeps its anatomical (patient's) meaning, the expected answer is unchanged, and the wording reads naturally.",
+    "history": [
+     {
+      "text": "What are the radiographic findings in the {side} mandibular canal?",
+      "judge": "doubtful",
+      "reason": "'Findings in the canal' suggests only things inside the canal, not its course or its relation to the teeth, so it may ask for less than a full description."
+     }
+    ]
+   },
+   {
+    "id": "w8",
+    "kind": "question",
+    "text": "What does the nerve canal on the {side} side of the lower jaw look like on this scan?",
+    "example": "What does the nerve canal on the right side of the lower jaw look like on this scan?",
+    "style": "plain",
+    "test_only": true,
+    "judge": "same",
+    "judge_reason": ""
+   }
+  ],
+  "tokens": {
+   "input": 6217,
+   "output": 2024
+  }
+ },
+ "S12.9|Describe the {side} maxillary sinus.": {
+  "schema": "S12.9",
+  "frame": "Describe the {side} maxillary sinus.",
+  "n": 159,
+  "answer_type": "free_text",
+  "problems": [],
+  "items": [
+   {
+    "id": "w1",
+    "kind": "question",
+    "text": "Provide a description of the {side} maxillary sinus.",
+    "example": "Provide a description of the right maxillary sinus.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w2",
+    "kind": "question",
+    "text": "Describe the radiographic appearance of the {side} maxillary sinus.",
+    "example": "Describe the radiographic appearance of the right maxillary sinus.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w3",
+    "kind": "question",
+    "text": "Characterize the {side} maxillary sinus on this scan.",
+    "example": "Characterize the right maxillary sinus on this scan.",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w4",
+    "kind": "question",
+    "text": "What are the findings in the {side} maxillary sinus?",
+    "example": "What are the findings in the right maxillary sinus?",
+    "style": "clinical",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w5",
+    "kind": "question",
+    "text": "Tell me what the {side} maxillary sinus looks like on this scan.",
+    "example": "Tell me what the right maxillary sinus looks like on this scan.",
+    "style": "plain",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w6",
+    "kind": "question",
+    "text": "Findings, {side} maxillary sinus?",
+    "example": "Findings, right maxillary sinus?",
+    "style": "terse",
+    "test_only": false,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w7",
+    "kind": "question",
+    "text": "How does the maxillary sinus on the {side} side appear?",
+    "example": "How does the maxillary sinus on the right side appear?",
+    "style": "clinical",
+    "test_only": true,
+    "judge": "same",
+    "judge_reason": ""
+   },
+   {
+    "id": "w8",
+    "kind": "question",
+    "text": "Walk me through how the {side} maxillary sinus looks on this scan.",
+    "example": "Walk me through how the right maxillary sinus looks on this scan.",
+    "style": "plain",
+    "test_only": true,
+    "judge": "same",
+    "judge_reason": "A conversational request to describe the appearance of the same sinus. The side slot is kept as an anatomical (patient) side, and the answer is the same free-text description.",
+    "history": [
+     {
+      "text": "What does the {side} maxillary sinus, the air space above the upper back teeth, look like?",
+      "judge": "doubtful",
+      "reason": "The lay gloss 'the air space above the upper back teeth' is unnecessary and awkward. It also presupposes an aerated sinus, which may not hold if the sinus is opacified."
+     },
+     {
+      "text": "What shows up on the scan in the {side} maxillary sinus?",
+      "judge": "doubtful",
+      "reason": "Narrows 'describe the sinus' to what appears inside it, which suggests a finding is present and may leave out the walls, floor, root relations or a normal, clear appearance that a full description would cover."
+     }
+    ]
+   }
+  ],
+  "tokens": {
+   "input": 9264,
+   "output": 2676
   }
  },
  "S13.10|How severe is the caries of tooth {fdi}?": {

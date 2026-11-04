@@ -145,6 +145,27 @@ def test_generate():
     # S10.3 from the mask (47: 0.42 mm) and, for a tooth the mask does not measure, from the report
     r = next(r for r in recs if r["schema"] == "S10.3" and r["params"]["fdi"] == 47)
     assert r["answer"] == "yes" and r["params"]["source"] == "mask"
+    # 2026-11-03: answer types (D16) and free text (D17)
+    s112 = [r for r in recs if r["schema"] == "S11.2"]
+    assert s112 and all(r["answer_type"] == "fdi" and r["answer"] in range(11, 49) and r["box"] for r in s112)
+    r = next(r for r in recs if r["schema"] == "S4.2")
+    assert r["answer_type"] == "choice" and r["answer"] in r["options"] and len(r["options"]) == 9
+    r = next(r for r in recs if r["schema"] == "S14.1")
+    assert r["answer_type"] == "choice" and r["ordered"] and r["options"][0] == "lingual"
+    desc = {(r["schema"], r["question"]): r for r in recs if r["answer_type"] == "free_text"}
+    say = lambda sid, q: [x["statement"] for x in desc[(sid, q)]["findings"]]
+    assert say("S12.2", "Describe tooth 34.") == ["Tooth 34 is present.", "Tooth 34 has a crown.",
+        "Tooth 34 has had root canal treatment.", "The root canals of tooth 34 are filled short of the apex."]
+    assert "A bridge supported by tooth 35 replaces tooth 36." in say("S12.2", "Describe tooth 36.")
+    assert say("S12.7", "Describe the impacted teeth in the lower jaw.") == ["Tooth 47 is impacted.",
+        "Tooth 47 is tilted mesially (mesioangular).",
+        "The roots of tooth 47 are in close relationship with the right mandibular canal (0.4 mm)."]
+    up = desc[("S12.5", "Describe the fillings and root canal treatments in the upper jaw.")]
+    assert up["empty"] and say("S12.5", "Describe the fillings and root canal treatments in the upper jaw.") == [
+        "No fillings or root canal treatments are present in the upper jaw."]
+    x = desc[("S12.2", "Describe tooth 34.")]["findings"][3]
+    assert (x["class"], x["attributes"], x["subject"]) == ("EndodonticTreatment", {"treatmentQuality": "underfilled"},
+                                                          "tooth 34")
     c.issues["https://ditto.ing.unimore.it/toothfairy/data/F002#tooth33Segment"] = [{"severity": "Warning"}]
     recs2, _ = generate(c, meta)
     assert not [r for r in recs2 if r["question"] == q]  # a warning in the quadrant
@@ -155,10 +176,49 @@ def test_generate():
     recs3, dropped = generate(c, meta)
     assert not [r for r in recs3 if any(e["node"] == "b1" for e in r["evidence"])]
     assert any("flagged" in k for k in dropped)
+    # 2026-11-04: composite list items (D18)
+    lists = [r for r in recs if r["answer_type"] == "fdi_set"]
+    assert lists and all(r["answer_element"] == {"S8.6": ["fdi", "choice_set"], "S9.2": ["fdi", "fdi"]}.get(r["schema"], "fdi")
+                         for r in lists)
+
+
+def test_free_selection():
+    """balance.select_free (2026-11-04): every description with a finding, at most MAX_SAME alike, 5% empties."""
+    from balance import MAX_SAME, select_free
+    f = lambda cls, st: {"class": cls, "statement": st, "attributes": {}}
+    recs = [{"id": f"X{i:03d}-S12.2-0001", "schema": "S12.2", "question": "Describe tooth 46.", "empty": False,
+             "params": {"fdi": 46}, "findings": [f("Tooth", "Tooth 46 is present."), f("Filling", "Tooth 46 has a filling.")]}
+            for i in range(30)]
+    recs += [{"id": f"Y{i:03d}-S12.2-0001", "schema": "S12.2", "question": "Describe tooth 36.", "empty": False,
+              "params": {"fdi": 36}, "findings": [f("ToothAbsence", "Tooth 36 is missing.")]} for i in range(10)]
+    recs += [{"id": f"Z{i:03d}-S12.2-0001", "schema": "S12.2", "question": f"Describe tooth {i + 11}.", "empty": True,
+              "params": {"fdi": i + 11}, "findings": [f("Tooth", "x")]} for i in range(8)]
+    out = select_free(recs, 0)
+    assert sum(r["id"][0] == "X" for r in out) == MAX_SAME  # repeats capped
+    assert not any(r["id"][0] == "Y" for r in out)  # only missing: no finding
+    assert sum(r["empty"] for r in out) == 1  # 5% of 21
+    assert select_free(recs, 0) == out
+
+
+def test_evaluate_composite():
+    import evaluate as E
+    q = {"schema": "S9.2", "answer_type": "fdi_set", "answer_element": ["fdi", "fdi"], "answer": [[12, 22], [24, 28]],
+         "question": "Where are the edentulous spans in the upper jaw?"}
+    assert E.score(q, E.parse(q, "from 12 to 22 and from 24 to 28"))["correct"] == 1
+    s = E.score(q, E.parse(q, "24-26 and 12-22"))
+    assert s["correct"] == 0 and s["f1"] == 0.5 and s["f1_teeth"] == 0.875  # 12 11 21 22 + 24 25 26 of 9 teeth
+    q = {"schema": "S8.6", "answer_type": "fdi_set", "answer_element": ["fdi", "choice_set"], "options": ["crown", "bridge", "implant"],
+         "answer": [[36, ["crown", "implant"]]], "question": "Which missing teeth in the lower left quadrant have been replaced?"}
+    assert E.score(q, E.parse(q, "Tooth 36, by an implant with a crown."))["correct"] == 1
+    s = E.score(q, E.parse(q, "Tooth 36 by a bridge."))
+    assert s["correct"] == 0 and s["f1_teeth"] == 1.0
+    assert E.answer_form(q) == 'fdi_set of ["fdi", "choice_set"]'
 
 
 if __name__ == "__main__":
     test_kleene()
     test_compile()
     test_generate()
+    test_free_selection()
+    test_evaluate_composite()
     print("ok")

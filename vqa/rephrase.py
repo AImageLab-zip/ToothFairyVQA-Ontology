@@ -5,13 +5,13 @@
 
 Reads the candidates (vqa/templates/paraphrase_candidates.json) and their review in vqa/catalog.xlsx, sheet
 "Paraphrases": a row marked "rejected" is left out, "edited" uses its edited text, any other status is used (user,
-2026-11-02: all applied before the review; rerun after it). Rewrites <dir>/{train,val,test}.jsonl in place; the
+2026-11-02: all applied before the review; rerun after it). Rewrites <dir>/{train,test}.jsonl in place; the
 original question is kept in "question_canonical", so a rerun starts from it again.
 
 Decisions (D14, user 2026-11-02):
-- train and val: each question gets one of the shared wordings at random: the original + the 6 shared rewordings;
+- train: each question gets one of the shared wordings at random: the original + the 6 shared rewordings;
 - test: a quarter of the questions of each schema, spread evenly over its answers, get one of the 2 test-only wordings
-  ("template_heldout": true), never seen in training; the rest a shared wording, as in train and val;
+  ("template_heldout": true), never seen in training; the rest a shared wording, as in train;
 - every question gets "answer_text", a full sentence from the answer templates (scoring keeps "answer").
 Choices are seeded per question id: the output does not depend on the order of the input.
 """
@@ -28,7 +28,7 @@ from balance import key as answer_key
 
 HERE = Path(__file__).resolve().parent
 CANDIDATES = HERE / "templates/paraphrase_candidates.json"
-SPLITS = ("train", "val", "test")
+SPLITS = ("train", "test")
 
 
 def slots_of(text):
@@ -130,7 +130,7 @@ def main():
             q = text.format(**r["slots"])
             r["question"] = q[0].upper() + q[1:]
             r["template"], r["style"], r["template_heldout"] = tid, style, r["id"] in held
-            r["answer_text"] = answer_text(r, t["answers"])
+            r["answer_text"] = r["answer"] if r["answer_type"] == "free_text" else answer_text(r, t["answers"])
             c["questions"] += 1
             c[f"style {style}"] += 1
             c["heldout"] += r["id"] in held

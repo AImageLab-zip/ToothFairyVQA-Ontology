@@ -11,7 +11,7 @@ from pathlib import Path
 import yaml
 
 HERE = Path(__file__).resolve().parent
-SPLITS = ("train", "val", "test")
+SPLITS = ("train", "test")
 
 
 def order(s):
@@ -43,9 +43,11 @@ def main():
 
     L = [f"# ToothFairy4-VQA {a.stats.parent.name}: statistics", "",
          f"Before and after balancing (`vqa/balance.py`): split by patient {'/'.join(map(str, map(int, cfg['split'])))}"
-         f" (train/val/test, stratified by series; {cfg['patients']}), one question per fact and scan (redundant "
+         f" (train/test, stratified by series; {cfg['patients']}; no validation split: take one from train by patient),"
+         f" one question per fact and scan (redundant "
          f"wordings and forms cut), answers balanced per question text, at most "
-         f"{cfg['cap']:,} questions per schema, rare cases ({', '.join(cfg['rare'])}) kept whole. Seed {cfg['seed']}.",
+         f"{cfg['cap']:,} questions per schema, rare cases ({', '.join(cfg['rare'])}) kept whole; free text: every "
+         f"description with a finding (at most 20 alike per split) and 5% empty districts. Seed {cfg['seed']}.",
          "", "*Blind text prior*: accuracy of always giving the most frequent answer of the question's exact text "
          "(a model that never looks at the image), on the answer-balanced types (not boxes and distances).", "",
          "## Splits", "", "| Split | Cases | Questions generated | Without redundancy | After balancing | "

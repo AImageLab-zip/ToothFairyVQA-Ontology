@@ -12,14 +12,19 @@ packages in `requirements.txt`; outputs go to `data/vqa/` (not in git).
  data/ttl_report/<case>.ttl ─► load.py ─► derived.py ─► generate.py ─► data/vqa/questions_v1.jsonl
   (merged graphs)            (closure.py,  (tooth status,  (program.py:            all questions
                               SHACL,        neighbours,     templates → SPARQL,
-                              provenance)   regions...)     three-valued answers)
+                              provenance)   regions...)     three-valued answers;
+                                                            freetext.py: "Describe..."
+                                                            questions with their findings)
                                                                 │
                                          balance.py ◄───────────┘
                      split by patient, one question per fact, answers balanced, cap per schema
                                 │                                     stats_report.py ─► STATISTICS.md
                                 ▼
-                     data/vqa/v1/{train,val,test}.jsonl
+                     data/vqa/v1/{train,test}.jsonl
                                 │
+                     describe.py ─► free-text answers: Claude writes each paragraph from the findings,
+                                │   a second pass checks it (Batch API)
+                                ▼
  paraphrase.py ─► templates/paraphrase_candidates.json ─► catalog.xlsx (sheet Paraphrases, reviewed)
  (Claude writes and judges          │
   rewordings + answer sentences)    ▼
@@ -38,11 +43,13 @@ packages in `requirements.txt`; outputs go to `data/vqa/` (not in git).
 | `derived.py` | Derived facts in the `vqa:` namespace: tooth type and status (present / absent / unknown), neighbours, antagonists, regions, edentulous spans, centroids, pulp ratio. |
 | `program.py` | Question programs (`select / filter / relate / query`), compiled to SPARQL, and three-valued logic. |
 | `generate.py` | One function per schema: keeps a question only when its answer is determined, applies the closed-world rules for "no" answers, drops questions resting on SHACL-flagged findings, records evidence, template and slots. |
-| `balance.py` | Splits by patient (70/10/20), keeps one question per fact and scan, balances answers per question text, caps each schema at 15,000, keeps rare cases whole. |
+| `freetext.py` | The free-text schemas (S12): the findings of one district (tooth, box, jaw, canal, sinus) as atomic facts with ontology class, attributes, node and evidence level; a district holding a flagged finding gives no question. |
+| `describe.py` | Writes the free-text answers with Claude (`--pilot N` to try a few with the normal API; else the Batch API): a paragraph per question from its findings, checked against them, rewritten until it passes; cached, so reruns do not pay twice. |
+| `balance.py` | Splits by patient (train 80 / test 20; no validation split, users take one from train), keeps one question per fact and scan, balances answers per question text, caps each schema at 15,000, keeps rare cases whole; keeps every free-text description with a finding (at most 20 alike per split) and a few empty ones (5%). |
 | `stats_report.py` | `STATISTICS.md`: numbers before and after balancing. |
 | `paraphrase.py` | Rewordings of each question template (8: clinical, plain, terse; 2 test-only) and full-sentence answer templates, written and judged by `claude-opus-5-5`; `regen` rewrites the ones the judge rejects; `sheet` puts them in the catalogue for review. |
 | `rephrase.py` | Applies the reviewed wordings to the splits (test-only wordings on 25% of test) and adds `answer_text`. Rerun after each review. |
-| `evaluate.py` | Scores predictions, given as answers or as free text mapped to the answer list, overall and by answer type, schema, family, tier, evidence level, wording. |
+| `evaluate.py` | Scores predictions, given as answers or as free text mapped to the answer list, overall and by answer type, schema, family, tier, evidence level, wording; lists of composite items (`answer_element`: S9.2 spans, S8.6 replaced teeth) also on their teeth alone. |
 | `package.py` | The release package: dataset card, licence, slim and full splits, `schemas.json`, statistics, `evaluate.py`, checksums. |
 | `test_*.py` | Tests on hand-written graphs and case F002. |
 
@@ -56,6 +63,7 @@ python vqa/generate.py data/ttl_report/F002.ttl --show 2
 python vqa/catalog_to_yaml.py                    # after editing catalog.xlsx
 python vqa/generate.py data/ttl_report/*.ttl --workers 24 --out data/vqa/questions_v1.jsonl
 python vqa/balance.py data/vqa/questions_v1.jsonl --out data/vqa/v1 --cap 15000
+(cd vqa && python describe.py ../data/vqa/v1)    # free-text answers (Claude, Batch API; key as below)
 python vqa/stats_report.py data/vqa/v1/stats.json --out data/vqa/v1/STATISTICS.md
 (cd vqa && python rephrase.py ../data/vqa/v1)
 python vqa/package.py data/vqa/v1 --out data/vqa/release/ToothFairy4-VQA-v1.0 --version 1.0

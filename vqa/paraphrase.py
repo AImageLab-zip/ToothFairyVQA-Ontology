@@ -7,7 +7,7 @@ review in vqa/catalog.xlsx (sheet "Paraphrases").
     python vqa/paraphrase.py sheet                                # candidates -> catalog.xlsx, sheet "Paraphrases"
 
 Decisions (user, 2026-11-02): per template, 8 wordings in English: mostly clinical, at least one plain and one terse;
-6 shared by train, val and test, 2 for the test split only (a quarter of the test questions, to measure unseen
+6 shared by train and test, 2 for the test split only (a quarter of the test questions, to measure unseen
 wordings). Each wording keeps the template's slots, so the same values fill it, and asks exactly the same thing: the
 answer does not change. A full-sentence answer template comes with each question template (answer_text; scoring
 keeps the short answer). Written by claude-opus-5-5; a second call judges every candidate; the user reviews them all.
@@ -121,6 +121,8 @@ def collect(questions):
 
 
 def answer_keys(i):
+    if i["answer_type"] == "free_text":  # the answer is a paragraph written by describe.py, not a template
+        return []
     if "the same number" in (i["options"] or []):  # a region, or a tie: no one sentence reads well for both
         return ["any", "the same number"]
     if i["answer_type"] == "bool":
@@ -138,6 +140,9 @@ def schema_for(i):
                            "test_only": {"type": "boolean"}}}
     ans = {"type": "object", "additionalProperties": False, "required": ["key", "text"],
            "properties": {"key": {"type": "string", "enum": keys}, "text": {"type": "string"}}}
+    if not keys:  # free text: no answer templates
+        return {"type": "object", "additionalProperties": False, "required": ["wordings"],
+                "properties": {"wordings": {"type": "array", "items": item}}}
     return {"type": "object", "additionalProperties": False, "required": ["wordings", "answers"],
             "properties": {"wordings": {"type": "array", "items": item}, "answers": {"type": "array", "items": ans}}}
 
@@ -234,13 +239,17 @@ def write_one(client, i):
     prompt = (f"{describe(i)}\n\nWrite {N_SHARED + N_TEST} wordings of this template: {N_TEST} with test_only true "
               f"(they will appear only in the test split, so make them differ in structure from the others), "
               f"{N_SHARED} with test_only false. Mostly clinical; at least one plain and one terse, and among the "
-              f"test-only ones at least one non-clinical. Then write one answer template for each answer key "
-              f"{keys}: {ANSWER_GUIDE[keys[0]]} {{answer}} holds {ANSWER_FORMS.get(i['answer_type'], 'the answer')}.")
+              f"test-only ones at least one non-clinical. " + (
+                  f"Then write one answer template for each answer key {keys}: {ANSWER_GUIDE[keys[0]]} {{answer}} holds "
+                  f"{ANSWER_FORMS.get(i['answer_type'], 'the answer')}." if keys else
+                  "Write no answer template (answers: an empty list): the answer is a paragraph written elsewhere."))
     out, usage = ask(client, SYSTEM, prompt, schema_for(i))
+    out.setdefault("answers", [])
     errs = problems(i, out)
     if errs:  # one retry with the reasons
         prompt += "\n\nA previous attempt broke these rules; avoid them:\n- " + "\n- ".join(errs)
         out, usage2 = ask(client, SYSTEM, prompt, schema_for(i))
+        out.setdefault("answers", [])
         errs = problems(i, out)
     items = [{"id": f"w{n + 1}", "kind": "question", "text": x["text"], "example": fill(x["text"], i["values"])}
              for n, x in enumerate(out["wordings"])]
@@ -285,6 +294,9 @@ HINTS = {
         "Keep it short and plain, with no brackets and no definition of mesial: the accepted plain wording 'the tooth "
         "that sits next to tooth {fdi} on the side closer to the midline' works; ask the same with another sentence "
         "structure.",
+    ("S12.1", "Describe the dental status of the {region}.", "w7"):
+        "A clinical wording (plain ones read as vaguer than 'dental status'; the template's plain wording is w5): an "
+        "open request for the dental status of the {region}, in a structure unlike the other wordings.",
 }
 
 
