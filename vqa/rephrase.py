@@ -25,6 +25,7 @@ from pathlib import Path
 import openpyxl
 
 from balance import key as answer_key
+from generate import LIST_TYPES
 
 HERE = Path(__file__).resolve().parent
 CANDIDATES = HERE / "templates/paraphrase_candidates.json"
@@ -70,11 +71,11 @@ def listing(items):
 def render_answer(r):
     """The answer as words for {answer}."""
     a = r["answer"]
+    if r["answer_type"] == "fdi_choice_set":  # S8.6: [fdi, [choices]]
+        return listing(f"{f} ({', '.join(c)})" for f, c in a)
+    if r["answer_type"] == "fdi_span_set":  # S9.2: spans [first, last]
+        return listing(f"{x}" if x == y else f"{x}–{y}" for x, y in a)
     if r["answer_type"] == "fdi_set":
-        if a and isinstance(a[0], list) and len(a[0]) == 2 and isinstance(a[0][1], list):  # S8.6: [fdi, [classes]]
-            return listing(f"{f} ({', '.join(c)})" for f, c in a)
-        if a and isinstance(a[0], list):  # S9.2: spans [first, last]
-            return listing(f"{x}" if x == y else f"{x}–{y}" for x, y in a)
         return listing(a)
     if r["answer_type"] == "box":
         return "[" + ", ".join(map(str, a)) + "]"
@@ -85,7 +86,7 @@ def answer_text(r, answers):
     a, t = r["answer"], r["answer_type"]
     if t == "bool":
         k = a
-    elif t == "fdi_set":
+    elif t in LIST_TYPES:
         k = "not empty" if a else "empty"
     elif a == "the same number" and "the same number" in answers:
         k = "the same number"

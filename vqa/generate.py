@@ -59,10 +59,12 @@ RARE = {"S13.9", "S13.10", "S14.6", "S15.4", "S15.5", "S16.5"}
 # choice questions whose options have an order, scored also by steps along it (user, 2026-11-03: ordinal merged into
 # choice); the options are listed in that order
 ORDERED = {"S13.10", "S14.1", "S16.1", "S16.5"}
-# lists (answer type fdi_set) whose items are not single teeth but a composition of answer types (user,
-# 2026-11-04, D18): S9.2 an edentulous span [first, last missing tooth], S8.6 a replaced tooth
-# with what replaces it [fdi, choice_set] (a set of the question's options, as fdi_set is a set of teeth). Every other list: "fdi".
-ANSWER_ELEMENT = {"S8.6": ["fdi", "choice_set"], "S9.2": ["fdi", "fdi"]}
+# list answer types (D18, user 2026-11-05), each a sorted list, possibly empty:
+#   fdi_set         [fdi, ...]                             teeth
+#   fdi_span_set    [[fdi, fdi], ...]                      S9.2: edentulous spans, first and last missing tooth
+#   fdi_choice_set  [[fdi, [choice, ...]], ...]            S8.6: a replaced tooth and the set of what replaces it,
+#                                                          from the question's options (a choice_set)
+LIST_TYPES = ("fdi_set", "fdi_span_set", "fdi_choice_set")
 STRUCTURE_OPTIONS = ["mandible", "maxilla", "left alveolar canal", "right alveolar canal", "left incisive canal",
                      "right incisive canal", "lingual canal", "left maxillary sinus", "right maxillary sinus"]  # S4.2
 RELATION_MM, APART_MM = 1.0, 2.0  # tooth-canal distance: in close relationship (the reports' "contact" and "close",
@@ -1562,8 +1564,6 @@ def generate(case, meta):
                 rec["rare"] = True
             if sid in ORDERED:
                 rec["ordered"] = True
-            if m["answer_type"] == "fdi_set":
-                rec["answer_element"] = ANSWER_ELEMENT.get(sid, "fdi")
             if q.findings is not None:
                 rec["findings"] = q.findings
                 rec["empty"] = q.empty

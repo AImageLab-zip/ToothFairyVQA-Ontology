@@ -18,11 +18,11 @@ from pathlib import Path
 import openpyxl
 import yaml
 
-from generate import ANSWER_ELEMENT, ORDERED, RARE  # noqa: F401
+from generate import ORDERED, RARE  # noqa: F401
 
 HERE = Path(__file__).resolve().parent
 SPLITS = ("train", "test")
-SLIM = ["id", "case", "split", "schema", "family", "tier", "operation", "hops", "answer_type", "answer_element", "question", "options",
+SLIM = ["id", "case", "split", "schema", "family", "tier", "operation", "hops", "answer_type", "question", "options",
         "ordered", "box", "answer", "answer_text", "findings", "empty", "question_canonical", "template", "style", "template_heldout", "rare",
         "levels", "evidence_boxes", "params"]
 LICENSE = """ToothFairy4-VQA {version} (question-answer annotations)
@@ -65,8 +65,6 @@ def schema_table(records):
              "tier": m["tier"], "hops": m["hops"], "answer_type": m["answer_type"], "template": m["frame"],
              "negative_policy": m["policy"], "rare": sid in RARE,
              "questions": {s: n[sid][s] for s in SPLITS}}
-        if m["answer_type"] == "fdi_set":  # what one item of the list is (D18)
-            e["answer_element"] = ANSWER_ELEMENT.get(sid, "fdi")
         if sid in vocab:
             e["vocabulary"] = sorted(vocab[sid])
         if sid in options:  # ordered choice: the order of its options
@@ -122,13 +120,12 @@ answers come from them.
 | `case` | input | the scan: `ToothFairy4/<case>/cbct/volume.nii.gz` |
 | `question` | input | the question, in one of the wordings of its template |
 | `box` | input | only for "what is in the box" questions: `[imin, jmin, kmin, imax, jmax, kmax]` voxel indices (max included) |
-| `options` | input in multiple-choice evaluation | the possible answers of a choice question, in order when `ordered` is `true` (severity, canal position, Cawood–Howell); for S8.6 the choices of its items; the question text does not list them |
+| `options` | input in multiple-choice evaluation | the possible answers of a choice question, in order when `ordered` is `true` (severity, canal position, Cawood–Howell); for `fdi_choice_set` the choices of its items; the question text does not list them |
 | `answer` | target | the short answer, the one scored |
 | `answer_text` | optional target | the answer as a sentence, for generative training (free text: the paragraph itself) |
 | `findings` | free text only | the facts the paragraph states: `statement` (one atomic sentence), `class` (ontology), `subject`, `attributes`, `node`, `level`; the ground truth of a fact-level evaluation |
 | `empty` | free text only | `true` when the described district has no finding and the paragraph says so |
-| `answer_type` | evaluation | `bool`, `count`, `fdi`, `fdi_set`, `choice`, `box`, `number`, `free_text` |
-| `answer_element` | evaluation, lists only | what one item of an `fdi_set` answer is: `"fdi"` (a tooth), or a composition of answer types: `["fdi", "fdi"]` an edentulous span (first and last missing tooth, S9.2), `["fdi", "choice_set"]` a replaced tooth and what replaces it, from `options` (S8.6) |
+| `answer_type` | evaluation | `bool`, `count`, `fdi`, `fdi_set`, `fdi_span_set`, `fdi_choice_set`, `choice`, `box`, `number`, `free_text` (see Answers and scoring) |
 | `schema`, `family`, `tier`, `operation`, `hops` | breakdowns | the template and its place in the taxonomy (`schemas.json`) |
 | `template`, `style`, `template_heldout` | breakdowns | the wording used, its style (clinical / plain / terse), and `true` for a wording never used in train |
 | `levels` | breakdowns | evidence: A mask, B two or more sources agree, C one report, D a tooth inferred absent (unsegmented in the scanned lower jaw) |
@@ -144,10 +141,17 @@ answers come from them.
 `evaluate.py test.jsonl predictions.jsonl` scores a JSONL of `{{"id": ..., "prediction": ...}}`. The prediction is
 either the answer in the dataset's form or the model's free text ("Yes, tooth 46 is present."), which the script maps
 to the answer form: this is the **open-ended** mode. For the **multiple-choice** mode, show the `options` in the prompt.
-Lists of composite items (`answer_element` other than `"fdi"`) are scored like every list, on whole items (a span
-right only with both its ends, a replaced tooth only with all its replacements), and also by `f1_teeth`, the F1 on
-the teeth alone (the missing teeth a span covers, the replaced teeth); the script reports them in the `fdi_set`
-group and apart, as answer forms `fdi_set of ["fdi", "fdi"]` and `fdi_set of ["fdi", "choice_set"]`.
+The three list types are sorted lists, empty when there is nothing to list:
+
+| Type | One item | Example |
+|---|---|---|
+| `fdi_set` | a tooth: `fdi` | `[34, 35, 36]` |
+| `fdi_span_set` | an edentulous span, its first and last missing tooth: `[fdi, fdi]` (S9.2) | `[[18, 18], [24, 28]]` |
+| `fdi_choice_set` | a replaced tooth and the set of what replaces it, from `options`: `[fdi, choice_set]` (S8.6) | `[[36, ["crown", "implant"]]]` |
+
+They are scored on whole items (a span right only with both its ends, a replaced tooth only with all its
+replacements); `fdi_span_set` and `fdi_choice_set` also by `f1_teeth`, the F1 on the teeth alone (the missing teeth
+a span covers, the replaced teeth).
 
 Report both, plus the breakdowns the script prints: answer type, schema (macro average), family, tier, evidence level,
 series, seen vs test-only wording ({held:,} test questions use a wording never seen in training), rare cases.
@@ -213,8 +217,9 @@ FORMS = {"bool": ('`"yes"` / `"no"`', "accuracy"),
          "box": ("6 voxel indices", "3D IoU; correct at IoU >= 0.5"),
          "count": ("integer", "exact match, mean absolute error"),
          "choice": ("one of `options`", "accuracy; ordered options also mean steps away"),
-         "fdi_set": ("list of items, each as `answer_element`: an FDI number, or a composition (`[fdi, fdi]` span, `[fdi, choice_set]`)",
-                     "exact set, F1 on items; composite items also F1 on teeth"),
+         "fdi_set": ("list of FDI numbers", "exact set, F1"),
+         "fdi_span_set": ("list of spans `[first, last]`", "exact set, F1 on spans, F1 on teeth"),
+         "fdi_choice_set": ("list of `[fdi, [choices]]`", "exact set, F1 on items, F1 on teeth"),
          "fdi": ("FDI number", "accuracy"), "number": ("mm, 0.1 precision", "absolute error; correct within 0.5 mm"),
 }
 CASES = None

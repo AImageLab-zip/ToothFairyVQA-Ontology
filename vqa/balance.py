@@ -46,7 +46,7 @@ import random
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from generate import RARE
+from generate import LIST_TYPES, RARE
 
 SPLITS = ("train", "test")
 BANDS = (1.0, 2.0, 4.0)  # mm: answer key of a distance question
@@ -165,7 +165,7 @@ def key(r):
     a, t = r["answer"], r["answer_type"]
     if t == "free_text":
         return "free text"
-    if t == "fdi_set" and r["schema"] in COARSE:
+    if t in LIST_TYPES and r["schema"] in COARSE:
         return "empty" if not a else "not empty"
     if t == "number":
         return next((f"< {b} mm" for b in BANDS if a < b), f">= {BANDS[-1]} mm")
@@ -259,7 +259,7 @@ def main():
     records = sorted((json.loads(line) for line in open(a.questions)), key=lambda r: r["id"])  # input order no matter
     lists = defaultdict(set)
     for r in records:
-        if r["answer_type"] == "fdi_set":
+        if r["answer_type"] in LIST_TYPES:
             lists[r["schema"]].add(bool(r["answer"]))
     COARSE.update(s for s, v in lists.items() if len(v) == 2)
     patients = {row["case"]: row["patient"] for row in csv.DictReader(open(a.patients))} if a.patients else {}

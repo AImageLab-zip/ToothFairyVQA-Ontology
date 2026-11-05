@@ -178,8 +178,9 @@ def test_generate():
     assert any("flagged" in k for k in dropped)
     # 2026-11-04: composite list items (D18)
     lists = [r for r in recs if r["answer_type"] == "fdi_set"]
-    assert lists and all(r["answer_element"] == {"S8.6": ["fdi", "choice_set"], "S9.2": ["fdi", "fdi"]}.get(r["schema"], "fdi")
-                         for r in lists)
+    types = {r["schema"]: r["answer_type"] for r in recs}
+    assert types.get("S9.2", "fdi_span_set") == "fdi_span_set" and types.get("S8.6", "fdi_choice_set") == "fdi_choice_set"
+    assert all("answer_element" not in r for r in recs)
 
 
 def test_free_selection():
@@ -202,17 +203,18 @@ def test_free_selection():
 
 def test_evaluate_composite():
     import evaluate as E
-    q = {"schema": "S9.2", "answer_type": "fdi_set", "answer_element": ["fdi", "fdi"], "answer": [[12, 22], [24, 28]],
+    q = {"schema": "S9.2", "answer_type": "fdi_span_set", "answer": [[12, 22], [24, 28]],
          "question": "Where are the edentulous spans in the upper jaw?"}
     assert E.score(q, E.parse(q, "from 12 to 22 and from 24 to 28"))["correct"] == 1
     s = E.score(q, E.parse(q, "24-26 and 12-22"))
     assert s["correct"] == 0 and s["f1"] == 0.5 and s["f1_teeth"] == 0.875  # 12 11 21 22 + 24 25 26 of 9 teeth
-    q = {"schema": "S8.6", "answer_type": "fdi_set", "answer_element": ["fdi", "choice_set"], "options": ["crown", "bridge", "implant"],
+    q = {"schema": "S8.6", "answer_type": "fdi_choice_set", "options": ["crown", "bridge", "implant"],
          "answer": [[36, ["crown", "implant"]]], "question": "Which missing teeth in the lower left quadrant have been replaced?"}
     assert E.score(q, E.parse(q, "Tooth 36, by an implant with a crown."))["correct"] == 1
     s = E.score(q, E.parse(q, "Tooth 36 by a bridge."))
     assert s["correct"] == 0 and s["f1_teeth"] == 1.0
-    assert E.answer_form(q) == 'fdi_set of ["fdi", "choice_set"]'
+    old = dict(q, answer_type="fdi_set")  # files of before 2026-11-05
+    assert E.answer_type(old) == "fdi_choice_set" and E.score(old, E.parse(old, "Tooth 36 by a bridge."))["f1_teeth"] == 1.0
 
 
 if __name__ == "__main__":

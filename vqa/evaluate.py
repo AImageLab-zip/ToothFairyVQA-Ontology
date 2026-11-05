@@ -10,13 +10,12 @@ question's type (parse()): this is how the open-ended mode is scored; in the mul
 with an option and the same code scores it. Questions without a prediction count as wrong.
 
 Scores per question: "correct" (0/1, exact after mapping) and, by answer type, a graded score: set F1 (tooth lists),
-absolute error (counts, mm), steps along the order (ordered choices), 3D IoU (boxes). Lists whose items are a
-composition of answer types ("answer_element": S9.2 edentulous spans [fdi, fdi], S8.6 replaced teeth
-[fdi, choice_set]) are scored like every list (exact set, F1 on whole items) and also by "f1_teeth", the F1 on the
-teeth alone (the missing teeth a span covers; the replaced teeth), which credits the right teeth with a wrong
-replacement or span limit. Reported overall, macro-averaged over schemas, and by answer type, answer form (the answer
-type, with the composite lists apart), family, tier, operation, schema, series, evidence level, wording
-(seen / test-only), rare cases. Free-text questions are counted, not scored (fact-level metric). Standard library
+absolute error (counts, mm), steps along the order (ordered choices), 3D IoU (boxes). The lists of composite items,
+fdi_span_set (S9.2: edentulous spans [fdi, fdi]) and fdi_choice_set (S8.6: replaced teeth [fdi, choice_set]), are
+scored like every list (exact set, F1 on whole items) and also by "f1_teeth", the F1 on the teeth alone (the missing
+teeth a span covers; the replaced teeth), which credits the right teeth with a wrong replacement or span limit.
+Reported overall, macro-averaged over schemas, and by answer type, family, tier, operation, schema, series, evidence
+level, wording (seen / test-only), rare cases. Free-text questions are counted, not scored (fact-level metric). Standard library
 only.
 """
 import argparse
@@ -95,7 +94,7 @@ def match_option(text, options):
 
 def parse(q, pred):
     """The prediction in the form of the question's answer, or None when it cannot be read."""
-    t = q["answer_type"]
+    t = answer_type(q)
     if pred is None:
         return None
     if t == "bool":
@@ -112,14 +111,14 @@ def parse(q, pred):
         else:
             v = first_number(pred, asked)
         return None if v is None else (round(v, 1) if t == "number" else int(v))
-    if t == "fdi_set":
+    if t in LISTS:
         if isinstance(pred, list):
             return pred
         s = norm(pred)
-        if element(q) == SPAN:  # spans "17–18", a single tooth "18" a span of one
+        if t == "fdi_span_set":  # spans "17–18", a single tooth "18" a span of one
             return [sorted([int(a), int(b or a)]) for a, b in
                     re.findall(r"\b([1-4][1-8])(?:\s*(?:–|-|to)\s*([1-4][1-8]))?\b", s)]
-        if element(q) == TOOTH_CHOICES:  # "36 (crown, implant)": each tooth with the options named after it
+        if t == "fdi_choice_set":  # "36 (crown, implant)": each tooth with the options named after it
             names = "|".join(re.escape(norm(o)) for o in q.get("options") or ("crown", "bridge", "implant"))
             parts = re.split(r"\b(?=[1-4][1-8]\b)", s)
             return [[int(x[:2]), sorted(set(re.findall(rf"\b({names})s?\b", x[2:])))]
@@ -140,14 +139,15 @@ def parse(q, pred):
     return norm(pred)  # no list of answers known: compared as normalised text
 
 
-SPAN, TOOTH_CHOICES = ["fdi", "fdi"], ["fdi", "choice_set"]  # composite list items (answer_element)
+LISTS = ("fdi_set", "fdi_span_set", "fdi_choice_set")  # list answer types; the last two have composite items
 ARCHES = ([18, 17, 16, 15, 14, 13, 12, 11, 21, 22, 23, 24, 25, 26, 27, 28],
           [48, 47, 46, 45, 44, 43, 42, 41, 31, 32, 33, 34, 35, 36, 37, 38])
 
 
-def element(q):
-    """What one item of a list answer is (files without the field: by schema)."""
-    return q.get("answer_element") or {"S9.2": SPAN, "S8.6": TOOTH_CHOICES}.get(q["schema"], "fdi")
+def answer_type(q):
+    """The question's answer type (files of before 2026-11-05 call S9.2 and S8.6 fdi_set)."""
+    t = q["answer_type"]
+    return {"S9.2": "fdi_span_set", "S8.6": "fdi_choice_set"}.get(q["schema"], t) if t == "fdi_set" else t
 
 
 def teeth(q, items):
@@ -156,7 +156,7 @@ def teeth(q, items):
     for x in items:
         if not isinstance(x, list):  # a plain tooth number given instead of an item
             out.add(x)
-        elif element(q) == SPAN:
+        elif answer_type(q) == "fdi_span_set":
             arch = next((a for a in ARCHES if x[0] in a and x[-1] in a), None)
             if arch:
                 i, j = sorted((arch.index(x[0]), arch.index(x[-1])))
@@ -168,12 +168,6 @@ def teeth(q, items):
 
 def f1(a, b):
     return 1.0 if not a and not b else 2 * len(a & b) / (len(a) + len(b))
-
-
-def answer_form(q):
-    """The answer type, with composite lists apart."""
-    e = element(q) if q["answer_type"] == "fdi_set" else "fdi"
-    return q["answer_type"] if e == "fdi" else f"fdi_set of {json.dumps(e)}"
 
 
 def iou(a, b):
@@ -189,26 +183,26 @@ def iou(a, b):
 
 def score(q, p):
     """{"correct": 0/1, plus the graded score of the answer type}."""
-    a, t = q["answer"], q["answer_type"]
+    a, t = q["answer"], answer_type(q)
     if p is None:
         out = {"correct": 0, "parsed": 0}
-        if t == "fdi_set":
+        if t in LISTS:
             out["f1"] = 0.0
-            if element(q) != "fdi":
+            if t != "fdi_set":
                 out["f1_teeth"] = 0.0
         if t == "box":
             out["iou"] = 0.0
         return out
     out = {"parsed": 1}
-    if t == "fdi_set":
-        if element(q) == TOOTH_CHOICES:  # [fdi, choice_set]: the tooth and its replacement both count
+    if t in LISTS:
+        if t == "fdi_choice_set":  # [fdi, choice_set]: the tooth and its replacement both count
             ga = {(f, tuple(sorted(c))) for f, c in a}
             gp = {(f, tuple(sorted(c))) for f, c in p} if p and isinstance(p[0], list) else {(f, ()) for f in p}
         else:
             ga, gp = {tuple(x) if isinstance(x, list) else x for x in a}, {tuple(x) if isinstance(x, list) else x for x in p}
         out["correct"] = int(ga == gp)
         out["f1"] = f1(ga, gp)
-        if element(q) != "fdi":
+        if t != "fdi_set":
             out["f1_teeth"] = f1(teeth(q, a), teeth(q, [list(x) if isinstance(x, tuple) else x for x in gp]))
     elif t == "box":
         out["iou"] = iou(a, p)
@@ -263,8 +257,8 @@ def main():
     rows = []
     for q in qs:
         s = score(q, parse(q, preds.get(q["id"])))
-        s.update({k: q.get(k) for k in ("schema", "family", "tier", "operation", "answer_type")})
-        s["answer_form"] = answer_form(q)
+        s.update({k: q.get(k) for k in ("schema", "family", "tier", "operation")})
+        s["answer_type"] = answer_type(q)
         s["series"] = q["case"][0]
         s["evidence"] = "mask or agreeing sources (A/B)" if q.get("levels") and set(q["levels"]) <= set("AB") \
             else "one report or inferred (C/D)"
@@ -273,8 +267,7 @@ def main():
         rows.append(s)
     by = defaultdict(lambda: defaultdict(list))
     for r in rows:
-        for k in ("answer_type", "answer_form", "family", "tier", "operation", "schema", "series", "evidence", "wording",
-                  "rare"):
+        for k in ("answer_type", "family", "tier", "operation", "schema", "series", "evidence", "wording", "rare"):
             by[k][str(r[k])].append(r)
     schemas = [summary(v)["accuracy"] for v in by["schema"].values()]
     res = {"overall": summary(rows), "macro_accuracy_over_schemas": round(sum(schemas) / len(schemas), 4),
@@ -286,11 +279,11 @@ def main():
           f"missing predictions {res['missing_predictions']:,}"
           + (f"; {res['free_text_not_scored']:,} free-text questions not scored here (fact-level metric)"
              if res["free_text_not_scored"] else ""))
-    for k in ("answer_form", "wording", "evidence"):
+    for k in ("answer_type", "wording", "evidence"):
         print(f"\nby {k}:")
         for g, s in res[f"by_{k}"].items():
             extra = ", ".join(f"{m} {v}" for m, v in s.items() if m not in ("n", "accuracy", "parsed"))
-            print(f"  {g:36} {s['accuracy']:.3f}  n={s['n']:,}" + (f"  ({extra})" if extra else ""))
+            print(f"  {g:32} {s['accuracy']:.3f}  n={s['n']:,}" + (f"  ({extra})" if extra else ""))
     if a.out:
         json.dump(res, open(a.out, "w"), indent=1)
 

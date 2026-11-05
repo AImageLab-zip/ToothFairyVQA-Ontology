@@ -49,7 +49,7 @@ packages in `requirements.txt`; outputs go to `data/vqa/` (not in git).
 | `stats_report.py` | `STATISTICS.md`: numbers before and after balancing. |
 | `paraphrase.py` | Rewordings of each question template (8: clinical, plain, terse; 2 test-only) and full-sentence answer templates, written and judged by `claude-opus-5-5`; `regen` rewrites the ones the judge rejects; `sheet` puts them in the catalogue for review. |
 | `rephrase.py` | Applies the reviewed wordings to the splits (test-only wordings on 25% of test) and adds `answer_text`. Rerun after each review. |
-| `evaluate.py` | Scores predictions, given as answers or as free text mapped to the answer list, overall and by answer type, schema, family, tier, evidence level, wording; lists of composite items (`answer_element`: S9.2 spans, S8.6 replaced teeth) also on their teeth alone. |
+| `evaluate.py` | Scores predictions, given as answers or as free text mapped to the answer list, overall and by answer type, schema, family, tier, evidence level, wording; the lists of composite items (`fdi_span_set` S9.2 spans, `fdi_choice_set` S8.6 replaced teeth) also on their teeth alone. |
 | `package.py` | The release package: dataset card, licence, slim and full splits, `schemas.json`, statistics, `evaluate.py`, checksums. |
 | `test_*.py` | Tests on hand-written graphs and case F002. |
 

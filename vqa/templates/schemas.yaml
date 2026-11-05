@@ -417,7 +417,7 @@ schemas:
   frame: Which missing teeth in the {region} have been replaced by an implant or a bridge, and by what?
   program: select(Tooth) filter(region) status filter(absent) relate(replacesTooth^-1) filter(class in Crown|Bridge|Implant)
     query(fdi, class)
-  answer_type: fdi_set
+  answer_type: fdi_choice_set
   policy: closed-world
   data: mask+report
   notes: 'CHANGED 2026-10-27: implants, bridges and crowns on implants only: a list needs the closed world of mask + reports
@@ -458,7 +458,7 @@ schemas:
   parameters: region
   frame: Between which teeth is there an edentulous span in the {region}?
   program: select(vqa:EdentulousSpan) filter(region) query(bounds)
-  answer_type: fdi_set
+  answer_type: fdi_span_set
   policy: explicit
   data: mask+report
   notes: Span bounded by present teeth or the arch end; charted region.

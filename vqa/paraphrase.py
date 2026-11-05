@@ -37,8 +37,9 @@ STYLES = ("clinical", "plain", "terse")
 # what {answer} holds in an answer template, per answer type
 ANSWER_FORMS = {
     "count": "a number, e.g. 3", "fdi": "an FDI tooth number, e.g. 36",
-    "fdi_set": "FDI tooth numbers written as a list, e.g. \"34, 35 and 36\" (S8.6: \"36 (crown, implant)\"; S9.2: "
-               "spans \"17–18 and 26–27\")",
+    "fdi_set": "FDI tooth numbers written as a list, e.g. \"34, 35 and 36\"",
+    "fdi_span_set": "spans of teeth written as a list, e.g. \"17–18 and 26–27\"",
+    "fdi_choice_set": "teeth each with what replaces them, written as a list, e.g. \"36 (crown, implant)\"",
     "choice": "one of the options, verbatim", "ordinal": "one of the options, verbatim",
     "class": "a short label, e.g. \"molar\", \"left alveolar canal\", \"tooth 33\"", "number": "a number of mm, e.g. 3.9",
     "box": "a 3D box in voxel indices, e.g. [101, 222, 110, 154, 315, 158]",
@@ -127,7 +128,7 @@ def answer_keys(i):
         return ["any", "the same number"]
     if i["answer_type"] == "bool":
         return ["yes", "no"]
-    if i["answer_type"] == "fdi_set":
+    if i["answer_type"] in ("fdi_set", "fdi_span_set", "fdi_choice_set"):
         return ["not empty", "empty"]
     return ["any"]
 
