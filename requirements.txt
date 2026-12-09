@@ -6,3 +6,4 @@ scipy
 anthropic
 openpyxl  # vqa/ (catalogue)
 pyyaml    # vqa/ (schemas.yaml)
+scikit-image  # visualization/tooth_templates.py (canonical teeth for the clinical view)

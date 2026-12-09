@@ -1,0 +1,592 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ToothFairy Clinical View</title>
+<style>
+  :root { --bg: #0b1020; --panel: #0f172a; --panel2: #131d33; --line: #1e293b; --text: #e2e8f0; --muted: #94a3b8; --accent: #60a5fa; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  button, select, input { font: inherit; color: inherit; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; }
+  button { cursor: pointer; } button:hover, select:hover { border-color: #334155; } button.on { background: #1e3a5f; border-color: var(--accent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  header { height: 46px; display: flex; align-items: center; gap: 6px; padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .brand { font-weight: 700; margin-right: 8px; } #case { max-width: 200px; }
+  #status { color: var(--muted); margin-left: 8px; } #status.err { color: #ef4444; }
+  #graphLink { color: var(--accent); margin-left: auto; text-decoration: none; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 380px; height: calc(100vh - 46px); }
+  #center { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  #stage { position: relative; overflow: hidden; flex: 1; min-height: 0; background: radial-gradient(ellipse at 50% 45%, #1b2742 0%, #0b1020 70%); }
+  /* dental chart, as in the graph view */
+  #chart { padding: 8px 10px 6px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .arch { display: grid; grid-template-columns: repeat(16, minmax(0, 1fr)); gap: 3px; } .arch + .arch { margin-top: 3px; }
+  .cell { min-height: 44px; border: 1px solid var(--line); border-radius: 6px; padding: 2px 3px; cursor: pointer; display: flex; flex-wrap: wrap;
+          align-content: flex-start; gap: 2px; background: #0a1122; }
+  .cell:nth-child(8) { margin-right: 5px; }
+  .cell .num { width: 100%; font-size: 11px; color: #475569; font-weight: 600; }
+  .cell.tooth { background: #142540; } .cell.tooth .num { color: var(--text); }
+  .cell.bad { border-color: #f59e0b; } .cell.sel { outline: 2px solid var(--accent); }
+  .badge { font-size: 10px; padding: 0 4px; border-radius: 4px; border: 1px solid var(--c); background: var(--c); color: #0b1020; font-weight: 700; line-height: 15px; }
+  .badge.supports, .badge.replaces { background: transparent; color: var(--c); } .badge.replaces { border-style: dashed; }
+  .badge.sel { outline: 2px solid #fff; }
+  .other { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 5px; }
+  .hint { font-size: 11px; color: var(--muted); margin-top: 4px; }
+  /* details of the selected finding, as in the graph view */
+  .details { border: 1px solid var(--accent); border-radius: 6px; padding: 2px 10px 8px; margin-top: 10px; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: 3px 10px; margin: 8px 0; } dt { color: var(--muted); } dd { margin: 0; overflow-wrap: anywhere; }
+  code { font-size: 11px; color: #cbd5e1; overflow-wrap: anywhere; }
+  .rel { margin: 3px 0; } .pred { color: var(--muted); font-size: 12px; margin-right: 4px; }
+  button.chip { background: transparent; cursor: pointer; margin: 1px; } .card { cursor: pointer; } #graph { position: absolute; inset: 0; }
+  #views { position: absolute; left: 12px; top: 12px; right: 12px; width: fit-content; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; z-index: 2;
+           background: #0f172acc; border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px 5px 6px; backdrop-filter: blur(6px); }
+  #views label { color: var(--muted); margin-left: 10px; display: flex; gap: 6px; align-items: center; }
+  #key { border-top: 1px solid var(--line); padding: 6px 14px; font-size: 12px; } #key summary { cursor: pointer; color: var(--muted); }
+  #legend { display: grid; grid-template-columns: auto auto; gap: 3px 16px; margin: 6px 0 3px; }
+  .sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; background: var(--c); }
+  aside { display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-left: 1px solid var(--line); }
+  #panel { flex: 1; overflow: auto; padding: 12px 14px 24px; }
+  h2 { margin: 0 0 2px; font-size: 17px; } h2 .sub { font-size: 13px; font-weight: 400; }
+  h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 18px 0 6px; }
+  .sub { color: var(--muted); } .note { color: var(--muted); font-size: 12px; margin: 6px 0; }
+  .card { border-left: 3px solid var(--c); background: var(--panel2); border-radius: 4px; padding: 6px 9px; margin: 6px 0; }
+  .card > b { color: var(--c); } .card .attrs { color: var(--muted); font-size: 12px; } .card .comment { color: #cbd5e1; font-style: italic; margin-top: 3px; }
+  .issue { margin: 4px 0 0; padding: 3px 7px; border-left: 3px solid var(--c); background: #0b1224; border-radius: 4px; font-size: 12px; } .issue b { color: var(--c); }
+  .tooth { border-top: 1px solid var(--line); padding: 4px 0 2px; } .tooth.sel, .card.sel { outline: 1px solid var(--accent); border-radius: 4px; }
+  .row { display: flex; gap: 8px; padding: 3px 4px; border-radius: 4px; cursor: pointer; align-items: baseline; }
+  .row:hover { background: var(--panel2); } 
+  .row .n { width: 22px; font-weight: 700; font-variant-numeric: tabular-nums; flex: none; }
+  .chips { display: flex; flex-wrap: wrap; gap: 3px; }
+  .chip { font-size: 11px; padding: 0 6px; border-radius: 9px; border: 1px solid var(--c, #334155); color: var(--c, var(--text)); white-space: nowrap; line-height: 17px; }
+  .tip { background: #0f172aee; border: 1px solid var(--line); padding: 4px 8px; border-radius: 6px; font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <span class="brand">ToothFairy · clinical view</span>
+  <select id="set" aria-label="Cases folder" hidden></select>
+  <button id="prev" title="Previous case ( [ )" aria-label="Previous case">‹</button>
+  <select id="case" aria-label="Patient"></select>
+  <button id="next" title="Next case ( ] )" aria-label="Next case">›</button>
+  <span id="status">loading…</span>
+  <a id="graphLink" href="index.html">Graph view ↗</a>
+</header>
+<main>
+  <section id="center">
+   <div id="chart"></div>
+   <div id="stage">
+    <div id="graph"></div>
+    <div id="views">
+      <button data-view="front">Front</button><button data-view="right">Right</button><button data-view="left">Left</button>
+      <button data-view="upper">Upper occlusal</button><button data-view="lower">Lower occlusal</button>
+      <label>Bite opening <input id="open" type="range" min="0" max="30" value="3"></label>
+      <label><input id="showAnatomy" type="checkbox" checked> Jaws and canals</label>
+      <label><input id="showMarkers" type="checkbox" checked> Finding markers</label>
+      <label title="Name every marker; otherwise only those of the selection, and the one under the pointer"><input id="showLabels" type="checkbox"> Labels</label>
+    </div>
+   </div>
+  </section>
+  <aside aria-label="Patient findings"><div id="panel"></div><details id="key" open><summary>Legend</summary><div id="legend"></div></details></aside>
+</main>
+<script type="module">
+import { ForceGraph3D, SpriteText, THREE } from './vendor.js';
+import { RoomEnvironment } from './RoomEnvironment.js';
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const words = k => k.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, c => c.toUpperCase()).replace(/ ([A-Z])(?=[a-z])/g, (_, c) => ' ' + c.toLowerCase());
+const getJSON = async (url, cache = 'no-store') => { const r = await fetch(url, { cache }); const b = await r.json(); if (!r.ok) throw new Error(b.error); return b; };
+const store = (k, v) => { try { v === undefined ? (v = localStorage.getItem(k)) : localStorage.setItem(k, v); } catch {} return v; };
+
+// ---------------------------------------------------------------- canonical teeth: one patient's segmented dentition
+// (teeth.json, made by ../tooth_templates.py) in the case view's frame, in mm: x patient left, y up, z anterior
+const UNIT = [, 'central incisor', 'lateral incisor', 'canine', 'first premolar', 'second premolar', 'first molar', 'second molar', 'third molar'];
+const QUAD = [, 'upper right', 'upper left', 'lower left', 'lower right'];
+const toothName = f => `${QUAD[Math.floor(f / 10)]} ${UNIT[f % 10]}`;
+const UPPER = [18, 17, 16, 15, 14, 13, 12, 11, 21, 22, 23, 24, 25, 26, 27, 28], LOWER = [48, 47, 46, 45, 44, 43, 42, 41, 31, 32, 33, 34, 35, 36, 37, 38];
+const shared = o => Object.assign(o, { dispose() {} });  // the graph disposes the objects it drops; these are drawn again
+const V3 = a => new THREE.Vector3(...a);
+const NECK = new THREE.Color('#dfd3b8'), EDGE = new THREE.Color('#f6f4ee');
+function decode(m) {
+  const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer, g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(new Int16Array(bytes(m.v)), x => x / TPL.q), 3));
+  g.setIndex(new THREE.BufferAttribute(new (m.f32 ? Uint32Array : Uint16Array)(bytes(m.f)), 1));
+  if (m.n) g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(bytes(m.n)), 3, true));  // smooth normals, from the script
+  else g.computeVertexNormals();
+  if (m.h) {  // height up the crown -> colour: dentin showing through at the crown-root boundary, clean enamel at the biting edge
+    const h = new Uint8Array(bytes(m.h)), rgb = new Float32Array(h.length * 3), col = new THREE.Color();
+    h.forEach((x, i) => col.lerpColors(NECK, EDGE, x / 255).toArray(rgb, i * 3));
+    g.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
+  }
+  return shared(g);
+}
+function template(d) {  // a tooth: its surface, its pulp, and where findings go on it
+  const whole = decode(d), c = V3(d.c), axis = V3(d.axis), mesial = V3(d.mesial), buccal = V3(d.buccal), [t0, cej, t1] = d.t;
+  const T = { c, axis, mesial, buccal, t0, cej, t1, whole, at: s => c.clone().addScaledVector(axis, s) };  // t: position along the long axis
+  const p = whole.attributes.position, n = p.count, t = new Float32Array(n), v = new THREE.Vector3();
+  let lo = Infinity, hi = -Infinity, blo = Infinity, bhi = -Infinity, fossa = cej;
+  for (let i = 0; i < n; i++) {
+    v.fromBufferAttribute(p, i).sub(c); t[i] = v.dot(axis);
+    const w = v.dot(mesial), u = v.dot(buccal); lo = Math.min(lo, w); hi = Math.max(hi, w); blo = Math.min(blo, u); bhi = Math.max(bhi, u);
+    if (Math.hypot(w, u) < 1.5 && t[i] > fossa) fossa = t[i];  // the top of the crown on the long axis
+  }
+  const furthest = dir => {  // the crown vertex furthest along dir
+    let best = -Infinity, k = 0;
+    for (let i = 0; i < n; i++) if (t[i] > cej) { const s = v.fromBufferAttribute(p, i).dot(dir); if (s > best) { best = s; k = i; } }
+    return new THREE.Vector3().fromBufferAttribute(p, k);
+  };
+  Object.assign(T, { width: hi - lo, fossa: T.at(fossa),
+    box: new THREE.Matrix4().makeBasis(mesial, axis, buccal).scale(V3([hi - lo, t1 - t0, bhi - blo]))  // the box around it, for picking
+      .setPosition(T.at((t0 + t1) / 2).addScaledVector(mesial, (lo + hi) / 2).addScaledVector(buccal, (blo + bhi) / 2)),
+    caries: furthest(axis.clone().multiplyScalar(.6).addScaledVector(mesial, .6).addScaledVector(buccal, .5).normalize()),  // mesio-bucco-occlusal corner
+    labial: furthest(buccal.clone().addScaledVector(axis, .25).normalize()) });
+  if (d.pulp) T.pulp = decode(d.pulp);
+  return T;
+}
+const TPL = await getJSON('teeth.json', 'no-cache')  // 10 MB: from the browser's cache unless the file changed;
+const TEETH = new Map(Object.entries(TPL.teeth).map(([f, d]) => [+f, template(d)]));
+const CENTRE = [...TEETH.values()].reduce((s, T) => s.add(T.c), new THREE.Vector3()).divideScalar(TEETH.size);
+const lathe = (pts, seg = 32) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg);
+function screwGeo(L, R) {  // implant body: a threaded, apically tapered cylinder
+  const pts = [[0, -L], [R * .55, -L]];
+  for (let y = -L + .3, i = 0; y < -.4; y += .4, i++) pts.push([R * (i % 2 ? 1 : .8) * Math.min(1, .7 + .3 * (y + L) / 2.5), y]);
+  return lathe([...pts, [R * .95, 0], [R * .8, .25], [0, .25]], 24);
+}
+
+// ---------------------------------------------------------------- colours and materials
+const C = { enamel: '#f6f4ee', dentin: '#cbb994', prosthetic: '#e8c56a', titanium: '#a7b1bd', ghost: '#64748b',
+            Filling: '#38bdf8', Caries: '#ef4444', EndodonticTreatment: '#fb923c', PostAndCore: '#94a3b8', PeriapicalLesion: '#dc2626',
+            PathologicalLesion: '#a855f7', Crown: '#e8c56a', Bridge: '#e8c56a', Implant: '#a7b1bd', HealingAbutment: '#a7b1bd',
+            ToothAbsence: '#64748b', PostExtractionSocket: '#64748b', RootResidue: '#b45309', ToothDevelopmentPathology: '#c084fc' };
+const colorOf = k => C[k] ?? '#94a3b8';
+const LEGEND = [['Natural tooth', C.enamel], ['Crown · bridge', C.prosthetic], ['Implant', C.titanium], ['Filling', C.Filling], ['Caries', C.Caries],
+                ['Root canal filling', C.EndodonticTreatment], ['Post', C.PostAndCore], ['Periapical lesion', C.PeriapicalLesion], ['Root residue', C.RootResidue], ['Missing', C.ghost],
+                ['Mandibular canal', '#f59e0b'], ['Markers: ■ treatment ◆ pathology ▲ absence ● other', 'transparent'],
+                ['⚠ on a tooth number or a marker: validation warning', 'transparent']];
+$('#legend').innerHTML = LEGEND.map(([l, c]) => `<span ${c === 'transparent' ? 'style="grid-column:1/-1"' : ''}><span class="sw" style="--c:${c}"></span>${l}</span>`).join('');
+const LOOK = {  // physical materials: what makes a tooth read as hard and wet, not rubber
+  enamel: { roughness: .18, clearcoat: .85, clearcoatRoughness: .12, reflectivity: .7, ior: 1.55, vertexColors: true },  // glossy, under a saliva film; white x the gradient
+  root: { roughness: .6, clearcoat: 0 },  // matte cementum
+  metal: { metalness: .9, roughness: .28 },
+  crown: { metalness: .45, roughness: .3, clearcoat: .6, clearcoatRoughness: .2 },  // gold by convention, bright enough to read as a crown
+  plain: { roughness: .45 },
+};
+const mat = (color, opacity = 1, look = 'plain') => new THREE.MeshPhysicalMaterial({ color, transparent: opacity < 1, opacity,
+  depthWrite: opacity >= .6, envMapIntensity: .6, ...LOOK[look] });
+
+// ---------------------------------------------------------------- the patient, read from the mouth graph
+const HIDDEN = new Set(['SegmentedStructure', 'ToothCanalDistance']);  // geometry, not clinical findings (distances go in the tooth's details)
+const NOT_THERE = ['ToothAbsence', 'PostExtractionSocket'], ON_A_TOOTH = ['Crown', 'Filling', 'Caries', 'EndodonticTreatment', 'PostAndCore', 'PeriapicalLesion'];
+const REL = { aboutStructure: 'on', aboutImplant: 'on', supportTooth: 'supports', replacesTooth: 'replaces', relatedTooth: 'related to' };  // finding -> tooth links
+function analyse(D) {
+  const byId = new Map(D.nodes.map(n => [n.id, n])), out = new Map(), into = new Map();
+  for (const l of D.links) { (out.get(l.source) ?? out.set(l.source, []).get(l.source)).push(l); (into.get(l.target) ?? into.set(l.target, []).get(l.target)).push(l); }
+  const rels = n => new Map((out.get(n.id) ?? []).filter(l => REL[l.pred]).flatMap(l => (byId.get(l.target)?.fdi ?? []).map(f => [f, REL[l.pred]])).reverse());
+  const toothFdi = new Map(D.nodes.filter(n => n.kind === 'Tooth' && n.fdi.length).map(n => [n.id, n.fdi[0]]));
+  const teethOf = n => [...new Set([...n.fdi, ...(out.get(n.id) ?? []).flatMap(l =>
+    l.pred === 'relatedTooth' ? [toothFdi.get(l.target)] : l.pred === 'aboutImplant' ? byId.get(l.target)?.fdi ?? [] : [])])].filter(Boolean).sort();
+  const sources = n => [...new Set((out.get(n.id) ?? []).filter(l => l.pred === 'fromSource').map(l => byId.get(l.target)?.kind === 'SegmentationMask' ? 'scan' : 'report'))];
+  const findings = D.nodes.filter(n => n.finding && !HIDDEN.has(n.kind)).map(n => ({ ...n, teeth: teethOf(n), src: sources(n), rels: rels(n),
+    about: (out.get(n.id) ?? []).filter(l => l.pred === 'aboutStructure').map(l => l.target) }));
+  const scan = D.nodes.some(n => n.kind === 'SegmentationMask');
+  const slots = new Map();
+  for (const fdi of [...UPPER, ...LOWER]) {
+    const tooth = D.nodes.find(n => n.kind === 'Tooth' && n.fdi[0] === fdi), fs = findings.filter(f => f.teeth.includes(fdi));
+    const has = k => fs.some(f => f.kind === k), absent = NOT_THERE.some(has), bridge = has('Bridge');
+    // a tooth is there when the scan segments it; without a scan, unless the report calls it missing
+    const state = has('Implant') ? 'implant' : has('RootResidue') ? 'residue'
+      : tooth?.vol || (!scan || ON_A_TOOTH.some(has)) && !absent ? 'tooth' : bridge ? 'pontic' : 'missing';
+    const dist = D.nodes.find(n => n.kind === 'ToothCanalDistance' && n.fdi.includes(fdi))?.attrs.distance?.[0];
+    const about = D.nodes.filter(n => n.fdi.includes(fdi) && (n.kind === 'Tooth' || n.finding && HIDDEN.has(n.kind)));
+    slots.set(fdi, { fdi, state, fs, has, dist, about, crowned: has('Crown') || bridge && state !== 'residue' });
+  }
+  return { findings, slots, scan, byId, out, into, reports: D.nodes.filter(n => n.kind === 'TextReport').length };
+}
+
+// ---------------------------------------------------------------- 3D: one node per tooth slot, one per bridge
+const TILT = { mesioangular: ['mesial', 45], distoangular: ['mesial', -35], horizontal: ['mesial', 90], buccal: ['buccal', 30], lingual: ['buccal', -30] };
+function toothBody(slot, T, add) {  // add(geometry, material, matrix, [side, t]): template surfaces are in place already; with
+  // [side, t] only the part beyond t along the long axis (side 1) or before it (side -1) is drawn
+  const { state, fs, has } = slot, attr = (k, a) => fs.filter(f => f.kind === k).flatMap(f => f.attrs[a] ?? []);
+  const frame = (p, s = [1, 1, 1]) => new THREE.Matrix4().makeBasis(T.mesial, T.axis, T.buccal).scale(V3(s)).setPosition(p);  // y: the long axis
+  const sev = k => ({ mild: .8, moderate: 1.1, severe: 1.5 }[attr(k, 'severity')[0]] ?? 1);
+  if (state === 'missing') return add(T.whole, mat(C.ghost, .1));
+  if (state === 'implant') {
+    const R = Math.min(2.4, Math.max(1.7, T.width * .2)), L = Math.min(13, Math.max(8, (T.cej - T.t0) * .85)), ti = mat(C.titanium, 1, 'metal');
+    add(screwGeo(L, R), ti, frame(T.at(T.cej)));
+    const cap = has('HealingAbutment') ? [2.3, 2.3, 2.6] : [1.3, R * .85, 2.4];
+    add(new THREE.CylinderGeometry(...cap, 20), ti, frame(T.at(T.cej + cap[2] / 2)));
+    if (slot.crowned) add(T.whole, mat(C.prosthetic, 1, 'crown'), null, [1, T.cej]);
+    if (fs.some(f => f.attrs.periImplantResorption?.[0] === 'true'))  // bone loss around the neck
+      add(new THREE.TorusGeometry(R + .9, .7, 8, 28).rotateX(Math.PI / 2), mat(C.Caries, .55), frame(T.at(T.cej - 1.6)));
+    return;
+  }
+  const endo = has('EndodonticTreatment'), post = has('PostAndCore');
+  if (state !== 'pontic') add(T.whole, mat(state === 'residue' ? C.RootResidue : C.dentin, endo || post ? .35 : 1, 'root'), null, [-1, T.cej]);  // see-through when filled
+  if (state !== 'residue') add(T.whole, slot.crowned ? mat(C.prosthetic, 1, 'crown') : mat('#ffffff', 1, 'enamel'), null, [1, T.cej]);
+  if (endo && T.pulp) {  // the root canals, filled
+    const q = attr('EndodonticTreatment', 'treatmentQuality');
+    add(T.pulp, mat(C.EndodonticTreatment), null, q.includes('underfilled') ? [1, T.t0 + .3 * (T.cej - T.t0)] : null);
+    if (q.includes('overfilled')) add(new THREE.SphereGeometry(1.1, 14, 10), mat(C.EndodonticTreatment), frame(T.at(T.t0 - .6)));
+  }
+  if (post) { const a = T.cej + 1.5, b = T.cej - .45 * (T.cej - T.t0); add(new THREE.CylinderGeometry(.8, .6, a - b, 12), mat(C.PostAndCore, 1, 'metal'), frame(T.at((a + b) / 2))); }
+  if (has('PeriapicalLesion')) {
+    const r = attr('PeriapicalLesion', 'lesionKind').some(k => k.includes('cyst')) ? 4 : 2.6 * sev('PeriapicalLesion');
+    add(new THREE.SphereGeometry(r, 24, 16), mat(C.PeriapicalLesion, .5), frame(T.at(T.t0 - r * .5)));
+  }
+  if (has('PathologicalLesion')) add(new THREE.SphereGeometry(3, 24, 16), mat(C.PathologicalLesion, .45), frame(T.at(T.t0 - 2)));
+  if (state === 'residue') return;
+  if (has('Filling')) add(new THREE.SphereGeometry(1, 24, 14), mat(C.Filling), slot.fdi % 10 >= 4
+    ? frame(T.fossa.clone().addScaledVector(T.axis, -.3), [T.width * .24, .8, T.width * .18])  // occlusal
+    : frame(T.labial.clone().addScaledVector(T.buccal, -.3), [T.width * .18, (T.t1 - T.cej) * .13, .6]));  // labial
+  if (has('Caries')) add(new THREE.SphereGeometry(1.1 * sev('Caries'), 18, 12), mat(C.Caries), frame(T.caries));
+}
+const PENDING = {}, PICK = [shared(new THREE.BoxGeometry(1, 1, 1)), new THREE.MeshBasicMaterial({ visible: false })], unpicked = () => {};
+let A = null, D = null, sel = null, open = 3, hide = null;
+// the selection's focus: the teeth, findings and jaw or canal it is about. They keep their colours and get a bright
+// outline; everything else fades, so what a finding talks about stands alone
+const GLOW = '#38bdf8';
+function focus() {
+  if (!sel || !A) return null;
+  const f = selected(), slot = sel.fdi && A.slots.get(sel.fdi);
+  return f ? { teeth: new Set(f.teeth), ids: new Set([f.id]), structs: new Set(structuresOf(f)) }
+    : slot ? { teeth: new Set([sel.fdi]), ids: new Set(slot.fs.map(x => x.id)), structs: new Set() } : null;
+}
+function dim(m, k, floor = 0) {  // a material at k of its own opacity, changed in place: a selection redraws nothing
+  const o = Math.max((m.userData.o ??= m.opacity) * k, floor);
+  if (m.transparent !== o < 1) m.needsUpdate = true;  // the shader is compiled for one or the other
+  Object.assign(m, { opacity: o, transparent: o < 1, depthWrite: o >= .6 });
+}
+function halo(geo) {  // the surface pushed out along its normals, drawn from the inside: an even outline around the shape
+  if (!geo.userData.halo) {
+    const h = geo.userData.halo = shared(new THREE.BufferGeometry()), p = geo.attributes.position, n = geo.attributes.normal, out = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i++) for (let k = 0; k < 3; k++) out[i * 3 + k] = p.getComponent(i, k) + n.getComponent(i, k) * .55;
+    h.setAttribute('position', new THREE.BufferAttribute(out, 3)); h.setIndex(geo.index);
+  }
+  return new THREE.Mesh(geo.userData.halo, new THREE.MeshBasicMaterial({ color: GLOW, side: THREE.BackSide }));
+}
+function toothObject(n) {
+  const slot = A.slots.get(n.fdi), T = TEETH.get(n.fdi), g = new THREE.Group(), outer = new THREE.Group();
+  g.position.copy(T.at(T.cej)).negate(); outer.add(g);  // the surfaces are in place already: undo the node's own position
+  const pivot = new THREE.Group(), body = new THREE.Group();
+  pivot.position.copy(T.at(T.cej)); body.position.copy(pivot.position).negate();  // tilts turn about the crown-root boundary
+  pivot.add(body); g.add(pivot);
+  const parts = [];
+  toothBody(slot, T, (geo, m, matrix, cut) => {
+    const o = new THREE.Mesh(geo, m);
+    if (matrix) { o.matrix.copy(matrix); o.matrixAutoUpdate = false; }
+    if (cut) {  // an exact cut, by a clipping plane carried along with the tooth (open, so both sides are drawn)
+      const [side, t] = cut, local = new THREE.Plane(T.axis.clone().multiplyScalar(side), -side * (T.c.dot(T.axis) + t));
+      Object.assign(m, { clippingPlanes: [new THREE.Plane()], clipShadows: true, side: THREE.DoubleSide });
+      o.onBeforeRender = () => m.clippingPlanes[0].copy(local).applyMatrix4(o.matrixWorld);
+    }
+    o.raycast = unpicked;  // the pointer is tested against one box per tooth, not its thousands of triangles, on every move
+    body.add(o); parts.push(o);
+  });
+  const pick = new THREE.Mesh(...PICK); pick.matrix.copy(T.box); pick.matrixAutoUpdate = false; body.add(pick);
+  const dev = slot.fs.find(f => f.kind === 'ToothDevelopmentPathology')?.attrs ?? {}, one = k => dev[k]?.[0], tilt = TILT[one('toothOrientation')];
+  if (tilt) pivot.quaternion.setFromAxisAngle(T.axis.clone().cross(T[tilt[0]]).normalize(), tilt[1] * Math.PI / 180);
+  if (/impacted|partially/.test(one('eruptionStatus') ?? ''))  // sunk into the bone
+    pivot.position.addScaledVector(T.axis, -(T.t1 - T.cej) * (one('boneInclusion') === 'full' ? 1.1 : one('boneInclusion') === 'partial' || one('eruptionStatus') !== 'impacted' ? .5 : .8));
+  if ((dev.developmentFeature ?? []).includes('deciduous')) pivot.scale.setScalar(.75);
+  const warn = worst(slotIssues(slot));  // a tooth with warnings: marked, in the colour of the worst
+  const label = new SpriteText(n.fdi + (warn ? ' ⚠' : ''), 2.4, warn ? SEVERITY[warn] : slot.state === 'missing' ? '#64748b' : '#e2e8f0');
+  Object.assign(label, { fontWeight: '700', strokeWidth: .6, strokeColor: '#0b1020' });
+  label.position.copy(T.at(T.cej - 3)).addScaledVector(T.buccal, 8);
+  g.add(label);
+  let hl;
+  n.style = F => {
+    const on = F?.teeth.has(n.fdi), k = !F || on ? 1 : .12;
+    for (const o of parts) { dim(o.material, k, on ? .3 : 0); o.castShadow = o.receiveShadow = !o.material.transparent; }  // .3: a missing tooth's ghost shows up
+    if (on && !hl) { body.add(hl = halo(T.whole)); hl.raycast = unpicked; }
+    if (hl) hl.visible = !!on;
+    label.material.opacity = k < 1 ? .3 : 1;
+  };
+  n.style(focus());
+  return outer;
+}
+function bridgeObject(n) {  // connectors between neighbouring units of a bridge, at mid-crown
+  const g = new THREE.Group(), m = mat(C.prosthetic, 1, 'crown');
+  (n.style = F => dim(m, !F || F.ids.has(n.bridge.id) || n.teeth.some(t => F.teeth.has(t)) ? 1 : .12))(focus());
+  for (const arch of [UPPER, LOWER]) {
+    const idx = n.teeth.map(f => arch.indexOf(f)).filter(i => i >= 0 && TEETH.has(arch[i])).sort((a, b) => a - b);
+    for (let k = 1; k < idx.length; k++) if (idx[k] === idx[k - 1] + 1) {
+      const [a, b] = [idx[k - 1], idx[k]].map(i => { const T = TEETH.get(arch[i]); return T.at((T.cej + T.t1) / 2); });
+      const o = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, a.distanceTo(b), 12), m);
+      o.castShadow = o.receiveShadow = true;
+      o.position.copy(a).lerp(b, .5); o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+      g.add(o);
+    }
+  }
+  return g;
+}
+// finding markers, as in the graph view: one floating shape per finding, coloured by its class, linked to what it is about
+const MARK = { treatment: shared(new THREE.BoxGeometry(1.7, 1.7, 1.7)), pathology: shared(new THREE.OctahedronGeometry(1.25)),
+               absence: shared(new THREE.TetrahedronGeometry(1.45)), other: shared(new THREE.SphereGeometry(1, 14, 10)) };
+const MARK_OF = { treatment: ['Crown', 'Bridge', 'Implant', 'Filling', 'PostAndCore', 'EndodonticTreatment', 'HealingAbutment', 'RemovableProsthesis', 'OrthodonticAppliance'],
+                  pathology: ['Caries', 'PeriapicalLesion', 'PathologicalLesion', 'RootResidue', 'ToothDevelopmentPathology', 'SinusPathology', 'JawAtrophy'],
+                  absence: ['ToothAbsence', 'PostExtractionSocket'] };
+const markOf = k => Object.keys(MARK_OF).find(m => MARK_OF[m].includes(k)) ?? 'other';
+const show = { anatomy: true, markers: true, labels: false };
+const selected = () => sel?.id ? A.findings.find(f => f.id === sel.id) : null;
+function findingObject(n) {  // while something is selected only its own markers are drawn (see restyle)
+  const f = n.finding, w = worst(W[f.iri] ?? []), g = new THREE.Group(), o = new THREE.Mesh(MARK[markOf(f.kind)], mat(colorOf(f.kind)));
+  const name = new SpriteText(words(f.kind) + (f.teeth.length === 1 ? ' ' + f.teeth[0] : '') + (w ? ' ⚠' : ''), .017, w ? SEVERITY[w] : colorOf(f.kind));
+  Object.assign(name, { backgroundColor: '#0b1020cc', padding: .006, borderRadius: .011 });
+  name.material.sizeAttenuation = false; name.center.set(.5, -.9); name.position.y = 1;  // one size on screen however far, just above its marker
+  g.add(o, name);
+  (n.style = F => { name.visible = show.labels || !!F; g.scale.setScalar(sel?.id === f.id ? 1.5 : 1); })(focus());  // named when asked, or selected
+  return g;
+}
+const structuresOf = f => [...new Set(f.about.map(id => id.startsWith('maxillarySinus') ? 'jawboneUpper' : id))].filter(id => STRUCT[id]);  // no sinus is drawn
+let floating = new Map();  // finding markers by id: they keep their place from one drawing to the next
+function graphData() {  // teeth, bridges and the anchors of jaws and canals are fixed (jaws apart by the bite opening); markers float
+  const dy = jaw => V3([0, (jaw === 'upper' ? 1 : -1) * open / 2, 0]), jawOf = fdi => fdi < 30 ? 'upper' : 'lower';
+  const up = jaw => jaw === 'upper' ? 1 : -1;  // n.up: how the bite opening moves a node (see #open)
+  const fix = (n, p) => { p = p.clone().add(dy(n.jaw)); [n.x, n.y, n.z] = [n.fx, n.fy, n.fz] = [p.x, p.y, p.z]; n.up = up(n.jaw); return n; };
+  const nodes = [...[...UPPER, ...LOWER].filter(f => TEETH.has(f)).map(fdi => fix({ id: String(fdi), fdi, jaw: jawOf(fdi) }, TEETH.get(fdi).at(TEETH.get(fdi).cej))),
+    ...A.findings.filter(f => f.kind === 'Bridge' && f.teeth.length > 1).map(f => fix({ id: 'bridge:' + f.id, bridge: f, jaw: jawOf(f.teeth[0]), teeth: f.teeth }, new THREE.Vector3()))];
+  const links = [];
+  if (show.markers) A.findings.forEach((f, i) => {
+    const ends = [];  // [node id, jaw, where the marker would rest beside it]
+    for (const fdi of f.teeth) { const T = TEETH.get(fdi); if (T) ends.push([String(fdi), jawOf(fdi), T.at(T.cej - 9).addScaledVector(T.buccal, T.width / 2 + 9)]); }
+    if (!f.teeth.length) for (const name of structuresOf(f)) {
+      const S = STRUCT[name], id = 'struct:' + name;
+      if (!nodes.some(n => n.id === id)) nodes.push(fix({ id, struct: name, jaw: S.jaw }, S.anchor));
+      ends.push([id, S.jaw, S.anchor.clone().addScaledVector(S.dir, 10)]);
+    }
+    if (!ends.length) return;
+    const home = ends.reduce((s, [, jaw, p]) => s.add(p).add(dy(jaw)), new THREE.Vector3()).divideScalar(ends.length), old = floating.get(f.id);
+    const at = old ?? { x: home.x + (i % 3 - 1) * 2, y: home.y + (i % 5 - 2) * 1.5, z: home.z + (i % 2) * 2 };
+    nodes.push({ id: f.id, finding: f, jaw: ends[0][1], home, x: at.x, y: at.y, z: at.z, up: ends.reduce((s, [, jaw]) => s + up(jaw), 0) / ends.length });
+    for (const [id, jaw] of ends) links.push({ source: f.id, target: id, jaws: [ends[0][1], jaw] });
+  });
+  floating = new Map(nodes.filter(n => n.finding).map(n => [n.id, n]));
+  return { nodes, links };
+}
+
+// the markers' layout settles before the first frame (warm-up), then the engine idles: it keeps ticking, moving nothing, so
+// positions changed in place (the bite opening) and objects drawn again show up on the next frame
+const graph = new ForceGraph3D($('#graph'), { controlType: 'orbit' })
+  .backgroundColor('rgba(0,0,0,0)').showNavInfo(false).enableNodeDrag(false).warmupTicks(300).cooldownTime(Infinity)
+  .nodeThreeObject(n => n.bridge ? bridgeObject(n) : n.finding ? findingObject(n) : n.struct ? new THREE.Group() : toothObject(n)).nodeThreeObjectExtend(false)
+  .linkOpacity(.7)
+  .nodeLabel(n => {
+    if (n.struct) return '';
+    if (n.finding) return `<div class="tip"><b>${esc(n.finding.name)}</b><br>${esc(words(n.finding.kind))} · ${esc(n.finding.src.join(' + '))}</div>`;
+    if (n.bridge) return `<div class="tip"><b>Bridge</b> ${n.teeth.join(' · ')}</div>`;
+    const s = A.slots.get(n.fdi);
+    return `<div class="tip"><b>${n.fdi}</b> ${esc(toothName(n.fdi))}<br>${esc(STATE[s.state])}${s.fs.length ? '<br>' + esc([...new Set(s.fs.map(f => words(f.kind)))].join(', ')) : ''}</div>`;
+  })
+  .onNodeClick(n => n.struct || select(n.fdi ? { fdi: n.fdi } : { id: (n.finding ?? n.bridge).id })).onBackgroundClick(() => sel && select(null));
+graph.renderer().localClippingEnabled = true;
+// the markers float: pushed apart and away from the teeth, held near their links, drawn gently to a resting place beside the roots
+graph.d3Force('center', null); graph.d3Force('charge').strength(-30).distanceMax(32); graph.d3Force('link').distance(10).strength(.2);
+let simNodes = [];
+graph.d3Force('home', Object.assign(alpha => { for (const n of simNodes) if (n.home) for (const k of ['x', 'y', 'z']) n['v' + k] += (n.home[k] - n[k]) * .08 * alpha; },
+  { initialize(ns) { simNodes = ns; } }));
+// studio lighting: a room to reflect in the enamel, a soft sky, a key light from above and in front that shades the
+// occlusal surfaces, a cool rim from behind for the silhouettes and the gaps between teeth
+const renderer = graph.renderer(), scene = graph.scene();
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), .04).texture;
+scene.environmentIntensity = .6;
+Object.assign(renderer.shadowMap, { enabled: true, type: THREE.PCFShadowMap });
+Object.assign(renderer, { toneMapping: THREE.NeutralToneMapping, toneMappingExposure: .95 });  // highlights roll off instead of clipping to white
+const key = new THREE.DirectionalLight('#fff6ea', 1.5), rim = new THREE.DirectionalLight('#bcd4ff', 1.4);
+key.position.copy(CENTRE).add(V3([30, 55, 90])); rim.position.copy(CENTRE).add(V3([-30, 30, -110]));
+key.target.position.copy(CENTRE); rim.target.position.copy(CENTRE); scene.add(key.target, rim.target);
+key.castShadow = true;
+Object.assign(key.shadow, { bias: -.0005, normalBias: .15, radius: 5 }); key.shadow.mapSize.set(2048, 2048);
+Object.assign(key.shadow.camera, { left: -55, right: 55, top: 55, bottom: -55, near: 1, far: 300 });
+graph.lights([new THREE.HemisphereLight('#f4f7ff', '#3a342c', .6), key, rim]);
+const head = new THREE.DirectionalLight('#ffffff', .4); graph.camera().add(head); scene.add(graph.camera());  // a faint headlight: the occlusal view from below stays lit
+new ResizeObserver(([e]) => e.contentRect.width && graph.width(e.contentRect.width).height(e.contentRect.height)).observe($('#graph'));
+// jaws and canals of the template patient, see-through so the roots show; they are not nodes, so clicks go to the teeth
+const bone = (color, opacity) => Object.assign(mat(color, opacity), { roughness: .5, onBeforeCompile(sh) {  // a shell: clear where it faces the
+  sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>',  // viewer, denser towards its outline, so the roots show through
+    'diffuseColor.a *= .2 + 1.6 * pow(1. - abs(dot(normalize(normal), normalize(vViewPosition))), 2.);\n#include <opaque_fragment>'); } });
+const BONE = bone('#c9d6ee', .24), CANAL = mat('#f59e0b', .8);
+const LOOKS = { bone: [BONE, bone(GLOW, .55), bone('#d9e2f2', .1)],  // usual, in focus, out of focus
+                canal: [CANAL, Object.assign(mat('#fde047'), { emissive: new THREE.Color('#a16207') }), mat('#f59e0b', .15)] };
+const jaws = { upper: new THREE.Group(), lower: new THREE.Group() }, STRUCT = {};
+for (const [name, d] of Object.entries(TPL.structures ?? {})) {
+  const geo = decode(d), o = new THREE.Mesh(geo, name.startsWith('jawbone') ? BONE : CANAL);
+  geo.computeBoundingBox();
+  const b = geo.boundingBox, c = b.getCenter(new THREE.Vector3()), side = Math.sign(c.x) || 1;
+  STRUCT[name] = { jaw: d.jaw, ...(  // where its findings hang: anchor and direction
+    name === 'jawboneLower' ? { anchor: V3([0, b.min.y, b.max.z - 4]), dir: V3([0, -1, 0]) }
+    : name === 'jawboneUpper' ? { anchor: V3([0, Math.min(b.max.y, 30), b.max.z - 6]), dir: V3([0, 1, 0]) }
+    : name.startsWith('alveolar') ? { anchor: V3([side > 0 ? b.max.x : b.min.x, c.y, c.z]), dir: V3([side, 0, 0]) } : { anchor: c, dir: V3([0, -1, 0]) }) };
+  Object.assign(STRUCT[name], { mesh: o, look: name.startsWith('jawbone') ? 'bone' : 'canal' });
+  jaws[d.jaw].add(o);
+}
+scene.add(jaws.upper, jaws.lower);
+function stage() {  // the jaws follow the bite opening, the view and the selection's focus
+  const F = focus();
+  for (const [name, S] of Object.entries(STRUCT)) S.mesh.material = LOOKS[S.look][!F ? 0 : F.structs.has(name) ? 1 : 2];
+  for (const [jaw, g] of Object.entries(jaws)) { g.position.y = (jaw === 'upper' ? 1 : -1) * open / 2; g.visible = show.anatomy && jaw !== hide; }
+}
+function restyle() {  // the selection and the view, applied to what is drawn already: nothing is built again, the markers stay put
+  const F = focus(), lit = l => F?.ids.has(l.source.id ?? l.source);
+  stage();
+  for (const n of graph.graphData().nodes) n.style?.(F);
+  graph.nodeVisibility(n => n.jaw !== hide && (!n.finding || !F || F.ids.has(n.id)))  // of the markers, only the selection's own
+    .linkVisibility(l => !l.jaws.includes(hide) && (!F || lit(l))).linkColor(l => lit(l) ? GLOW : '#64748b').linkWidth(l => lit(l) ? .4 : .12);
+}
+const draw = () => { graph.graphData(graphData()); restyle(); };  // a new case, or markers on and off
+
+const VIEWS = { front: [[0, 0, 105]], right: [[-115, 0, 0]], left: [[115, 0, 0]], upper: [[0, -110, 10], 'lower'], lower: [[0, 110, 10], 'upper'] };  // from the centre
+const lit = name => document.querySelectorAll('#views button').forEach(b => b.classList.toggle('on', b.dataset.view === name));
+function view(name, ms = 700) {
+  const [d, hidden = null] = VIEWS[name];
+  lit(name); hide = hidden; restyle();
+  graph.cameraPosition(CENTRE.clone().add(V3(d)), CENTRE, ms);
+}
+function flyTo(F) {  // the camera comes round to face the teeth picked in the chart or the panel, from their buccal side
+  const ts = [...F.teeth].map(f => TEETH.get(f) && [TEETH.get(f), f < 30 ? 1 : -1]).filter(Boolean), c = new THREE.Vector3(), out = new THREE.Vector3();
+  if (!ts.length) return;
+  for (const [T, s] of ts) { c.add(T.at(T.cej)).y += s * open / 2; out.add(T.buccal); }
+  c.divideScalar(ts.length); out.y = 0;
+  if (out.length() < .3 * ts.length) out.set(0, 0, 1);  // teeth on both sides: from the front
+  lit(null); hide = null;
+  graph.cameraPosition(c.clone().addScaledVector(out.normalize(), 85 + 1.5 * Math.max(...ts.map(([T]) => T.c.distanceTo(c)))), c, 600);
+}
+document.querySelectorAll('#views button').forEach(b => b.onclick = () => view(b.dataset.view));
+$('#open').oninput = e => {  // every node moves in place, with its jaw
+  const d = (e.target.value - open) / 2; open = +e.target.value;
+  for (const n of graph.graphData().nodes) { const s = n.up * d; n.y += s; if (n.home) n.home.y += s; else n.fy += s; }
+  stage();
+};
+$('#showAnatomy').onchange = e => { show.anatomy = e.target.checked; stage(); };
+$('#showMarkers').onchange = e => { show.markers = e.target.checked; draw(); };
+$('#showLabels').onchange = e => { show.labels = e.target.checked; restyle(); };
+
+// ---------------------------------------------------------------- side panel
+const STATE = { tooth: 'Natural tooth', implant: 'Implant (replaces the tooth)', pontic: 'Missing, replaced by a bridge pontic', residue: 'Root residue', missing: 'Missing' };
+const SKIP = new Set(['comment', 'label', 'segmentationLabel', 'centroid', 'boundingBox', 'volume']);
+const chip = k => `<span class="chip" style="--c:${colorOf(k)}">${esc(words(k))}</span>`;
+// warnings: the SHACL results of the graph (/api/shacl, a few seconds after the case), by the node they are about
+let W = {};
+const SEVERITY = { Violation: '#ef4444', Warning: '#f59e0b', Info: '#60a5fa' };
+const issues = n => (W[n.iri] ?? []).map(i => `<div class="issue" style="--c:${SEVERITY[i.severity] ?? '#94a3b8'}"><b>${esc(i.severity)}</b> ${esc(i.message)}</div>`).join('');
+const worst = list => ['Violation', 'Warning', 'Info'].find(sv => list.some(i => i.severity === sv));
+const slotIssues = s => [...s.fs, ...s.about].flatMap(n => W[n.iri] ?? []);  // of the tooth, its findings and its other nodes
+function card(f) {
+  const attrs = Object.entries(f.attrs).filter(([k]) => !SKIP.has(k)).map(([k, v]) => `${esc(words(k).toLowerCase())}: <b>${esc(v.join(', '))}</b>`);
+  return `<div class="card ${sel?.id === f.id ? 'sel' : ''}" data-id="${esc(f.id)}" style="--c:${colorOf(f.kind)}"><b>${esc(words(f.kind))}</b>
+    ${f.teeth.length > 1 ? `<span class="sub"> · ${f.teeth.join(', ')}</span>` : ''} <span class="sub">· ${esc(f.src.join(' + ') || 'source unknown')}</span>
+    ${attrs.length ? `<div class="attrs">${attrs.join(' · ')}</div>` : ''}
+    ${(f.attrs.comment ?? []).filter(Boolean).map(c => `<div class="comment">“${esc(c)}”</div>`).join('')}${issues(f)}</div>`;
+}
+const ABBR = { Crown: 'Cr', Bridge: 'Br', Implant: 'Im', ToothAbsence: 'Ab', PostAndCore: 'PC', RemovableProsthesis: 'RP', OrthodonticAppliance: 'Or',
+               Filling: 'Fi', EndodonticTreatment: 'En', Caries: 'Ca', PeriapicalLesion: 'PL', SinusPathology: 'Si', HealingAbutment: 'HA',
+               MandibularCanalCourse: 'MC', RootResidue: 'RR', PostExtractionSocket: 'So', JawAtrophy: 'JA', PathologicalLesion: 'Le', ToothDevelopmentPathology: 'TD' };
+function chart() {  // the dental chart bar of the graph view: a cell per tooth, a badge per finding
+  const badge = (f, rel) => `<button class="badge ${['supports', 'replaces'].includes(rel) ? rel : ''} ${sel?.id === f.id ? 'sel' : ''}" data-id="${esc(f.id)}" style="--c:${colorOf(f.kind)}"
+    title="${esc(f.name + (rel ? `: ${rel} this tooth` : ''))}">${esc(rel ? ABBR[f.kind] ?? f.kind.slice(0, 3) : f.name)}</button>`;
+  const cell = fdi => { const s = A.slots.get(fdi); return `<div class="cell ${['missing', 'pontic'].includes(s.state) ? '' : 'tooth'} ${slotIssues(s).length ? 'bad' : ''} ${sel?.fdi === fdi ? 'sel' : ''}"
+    data-fdi="${fdi}" title="${esc(`${fdi} ${toothName(fdi)}: ${STATE[s.state]}`)}"><span class="num">${fdi}</span>${s.fs.map(f => badge(f, f.rels.get(fdi) ?? 'on')).join('')}</div>`; };
+  const other = A.findings.filter(f => !f.teeth.length);
+  $('#chart').innerHTML = `<div class="arch">${UPPER.map(cell).join('')}</div><div class="arch">${LOWER.map(cell).join('')}</div>
+    ${other.length ? `<div class="other">${other.map(f => badge(f)).join('')}</div>` : ''}
+    <div class="hint">patient's right on the left · bright cell = tooth present · badge filled = on the tooth, outlined = supported by it, dashed = replaces it ·
+      below: findings tied to no tooth · amber border = warning</div>`;
+}
+$('#chart').addEventListener('click', e => { const b = e.target.closest('[data-id]'), c = e.target.closest('[data-fdi]'); if (b) select({ id: b.dataset.id }, true); else if (c) select({ fdi: +c.dataset.fdi }, true); });
+function details(f) {  // a finding opened as in the graph view: what it is, its attributes, its warnings, its relations
+  const chipOf = id => { const n = A.byId.get(id), go = n?.kind === 'Tooth' && n.fdi.length ? `data-fdi="${n.fdi[0]}"` : A.findings.some(x => x.id === id) ? `data-id="${esc(id)}"` : 'disabled';
+    return `<button class="chip" ${go} style="--c:${colorOf(n?.kind)}">${esc(n?.name ?? id)}</button>`; };
+  const group = (list, side) => { const m = new Map(); for (const l of list ?? []) (m.get(l.pred) ?? m.set(l.pred, []).get(l.pred)).push(l[side]); return [...m]; };
+  const teeth = [...new Set(f.rels.values())].map(r => `${r} ${[...f.rels].filter(([, x]) => x === r).map(([t]) => t).sort().join(', ')}`).join(' · ');
+  const ws = W[f.iri] ?? [];
+  return `<section class="details"><h3>Selected finding</h3><h2>${esc(f.name)}</h2>
+    <div class="sub"><span class="sw" style="--c:${colorOf(f.kind)}"></span>${esc(f.kind)} · <code>${esc(f.id)}</code></div>
+    ${(f.attrs.comment ?? []).filter(Boolean).map(c => `<p class="card comment" style="--c:${colorOf(f.kind)};font-style:italic">“${esc(c)}”</p>`).join('')}
+    <dl><dt>IRI</dt><dd><code>${esc(f.iri)}</code></dd>${teeth ? `<dt>teeth</dt><dd>${esc(teeth)}</dd>` : ''}<dt>source</dt><dd>${esc(f.src.join(' + ') || 'unknown')}</dd>
+      ${Object.entries(f.attrs).filter(([k]) => k !== 'comment').map(([k, vs]) => `<dt>${esc(k)}</dt><dd>${vs.map(esc).join('<br>')}</dd>`).join('')}
+      <dt>validation</dt><dd>${W === PENDING ? 'checking…' : worst(ws) ?? 'ok'}</dd></dl>
+    ${ws.length ? `<h3>Warnings (${ws.length})</h3>${issues(f)}` : ''}
+    <h3>Relations</h3>${group(A.out.get(f.id), 'target').map(([p, ids]) => `<div class="rel"><span class="pred">${esc(p)} →</span>${ids.map(chipOf).join('')}</div>`).join('')}
+    ${group(A.into.get(f.id), 'source').map(([p, ids]) => `<div class="rel"><span class="pred">← ${esc(p)}</span>${ids.map(chipOf).join('')}</div>`).join('')}</section>`;
+}
+function panel() {  // everything is open: every tooth with a finding or a warning shows all of them
+  const S = [...A.slots.values()], count = st => S.filter(s => s.state === st).length, kinds = k => A.findings.filter(f => f.kind === k).length;
+  const all = Object.values(W).flat(), nWarn = sv => all.filter(i => i.severity === sv).length;
+  const summary = [[count('tooth') + count('residue'), 'tooth', 'teeth'], [count('missing') + count('pontic'), 'missing', 'missing'], [count('implant'), 'implant', 'implants'],
+                   [kinds('Crown'), 'crown', 'crowns'], [kinds('Bridge'), 'bridge', 'bridges']].filter(([v]) => v).map(([v, a, b]) => `<span class="chip">${v} ${v === 1 ? a : b}</span>`).join('')
+    + Object.keys(SEVERITY).filter(nWarn).map(sv => `<span class="chip" style="--c:${SEVERITY[sv]}">${nWarn(sv)} ${sv.toLowerCase()}${nWarn(sv) > 1 ? 's' : ''}</span>`).join('');
+  let html = `<h2>${esc(D.case)}</h2><div class="sub">${A.scan ? 'CBCT scan' : 'no scan'}${A.reports ? ` + ${A.reports} report${A.reports > 1 ? 's' : ''}` : ''}</div>
+    <div class="chips" style="margin-top:6px">${summary}</div>
+    ${W === PENDING ? '<p class="note">Checking the graph for warnings…</p>' : ''}
+    ${A.scan ? '' : '<p class="note">Report only: teeth the report does not call missing are drawn as present.</p>'}`;
+  const pick = selected(), one = !pick && sel?.fdi ? A.slots.get(sel.fdi) : null;  // something selected: only that is shown
+  const tooth = s => `<section class="tooth" data-fdi="${s.fdi}">
+      <div class="row"><span class="n">${s.fdi}</span><span>${esc(toothName(s.fdi))}</span><span class="sub">· ${esc(STATE[s.state])}</span></div>
+      ${s.dist ? `<div class="note">Shortest distance to the alveolar canal: <b>${(+s.dist).toFixed(1)} mm</b></div>` : ''}
+      ${s.about.map(issues).join('')}${s.fs.map(card).join('')}</section>`;
+  if (pick || one) html += '<button id="all" style="margin-top:10px">← All findings</button>';
+  if (pick) html += details(pick);
+  else if (one) html += '<h3>Selected tooth</h3>' + tooth(one) + (one.fs.length || slotIssues(one).length ? '' : '<p class="note">No findings on this tooth.</p>');
+  else {
+    const shown = new Set([...A.findings, ...S.flatMap(s => s.about)].map(n => n.iri));
+    html += '<h3>Findings by tooth</h3>' + (S.filter(s => s.fs.length || slotIssues(s).length).sort((a, b) => a.fdi - b.fdi).map(tooth).join('') || '<p class="note">None.</p>');
+    const general = A.findings.filter(f => !f.teeth.length);
+    if (general.length) html += `<h3>Other findings</h3>${general.map(card).join('')}`;
+    const rest = D.nodes.filter(n => W[n.iri] && !shown.has(n.iri));
+    if (rest.length) html += `<h3>Other warnings</h3>${rest.map(n => `<div class="card" style="--c:#94a3b8"><b>${esc(n.name)}</b> <span class="sub">· ${esc(words(n.kind))}</span>${issues(n)}</div>`).join('')}`;
+  }
+  $('#panel').innerHTML = html;
+  $('#panel').querySelectorAll('.tooth .row').forEach(r => r.onclick = () => select({ fdi: +r.parentNode.dataset.fdi }, true));
+  $('#panel').onclick = e => {  // a finding's card or a chip in the details: open that finding or tooth
+    const t = e.target.closest('.card[data-id], .chip[data-id], .chip[data-fdi]');
+    if (t) select(t.dataset.fdi ? { fdi: +t.dataset.fdi } : { id: t.dataset.id }, true);
+  };
+  $('#panel').scrollTop = 0;
+  if ($('#all')) $('#all').onclick = () => select(null);
+  chart();
+}
+function select(s, fly) {  // fly: picked outside the 3D view, which then turns to show it
+  sel = s?.fdi && sel?.fdi === s.fdi || s?.id && sel?.id === s.id ? null : s;  // a second click clears
+  if (fly && focus()) flyTo(focus());
+  restyle(); panel();
+}
+
+// ---------------------------------------------------------------- cases
+let sets = [], cases = [];
+const q = new URLSearchParams(location.search), setQ = () => $('#set').value ? `&set=${encodeURIComponent($('#set').value)}` : '';
+async function load(name) {
+  $('#status').textContent = 'loading…'; $('#status').className = '';
+  try {
+    D = await getJSON(`/api/case?case=${encodeURIComponent(name)}${setQ()}`); A = analyse(D); sel = null; W = PENDING;
+    const shown = D;
+    getJSON(`/api/shacl?case=${encodeURIComponent(name)}${setQ()}`).catch(() => ({})).then(w => { if (D === shown) { W = w; graph.refresh(); panel(); } });  // labels gain their warning marks; nothing moves
+    $('#case').value = name; store('toothfairy-clinic-case', name);
+    history.replaceState(null, '', `?case=${encodeURIComponent(name)}${setQ()}`);
+    $('#graphLink').href = `index.html?case=${encodeURIComponent(name)}${setQ()}`;
+    draw(); panel();
+    $('#status').textContent = `${cases.indexOf(name) + 1} / ${cases.length}`;
+  } catch (e) { $('#status').textContent = e.message; $('#status').className = 'err'; }
+}
+async function loadCases(pick) {
+  cases = await getJSON(`/api/cases?${setQ().slice(1)}`);
+  $('#case').innerHTML = cases.map(c => `<option>${esc(c)}</option>`).join('');
+  if (cases.length) await load(cases.includes(pick) ? pick : cases[0]);
+  else { $('#status').textContent = 'no cases in this folder'; }
+}
+const step = d => { const i = cases.indexOf($('#case').value) + d; if (cases[i]) load(cases[i]); };
+$('#prev').onclick = () => step(-1); $('#next').onclick = () => step(1);
+$('#case').onchange = e => load(e.target.value);
+$('#set').onchange = () => loadCases($('#case').value);
+addEventListener('keydown', e => {
+  if (e.target.closest('input, select')) return;
+  if (e.key === '[') step(-1); else if (e.key === ']') step(1); else if (e.key === 'Escape' && sel) select(sel);
+});
+sets = await getJSON('/api/sets');
+$('#set').innerHTML = sets.map(s => `<option>${esc(s)}</option>`).join('');
+$('#set').hidden = sets.length < 2;
+if (sets.includes(q.get('set'))) $('#set').value = q.get('set');
+view('front', 0);
+await loadCases(q.get('case') ?? store('toothfairy-clinic-case'));
+</script>
+</body>
+</html>

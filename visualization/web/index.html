@@ -94,6 +94,7 @@
     <span id="flagSum" class="sub"></span>
   </span>
   <span id="sources"></span>
+  <a id="clinic" class="link" href="clinic.html" title="The case drawn as teeth, implants and restorations">Clinical view</a>
   <input id="search" type="search" placeholder="Search — Enter jumps to next match ( / )" aria-label="Search">
   <span id="stats">loading…</span>
 </header>
@@ -677,6 +678,7 @@ function show() {  // draws the current view from scratch
   $('#search').value = V.query;
   $('#sources').textContent = V.name === 'onto' && V.D ? V.D.sources.join(' + ') : '';
   history.replaceState(null, '', qs() || location.pathname);  // the address links to the case on screen
+  $('#clinic').href = 'clinic.html' + qs(views.case);
   if (!V.D) {
     $('#side').innerHTML = $('#details').innerHTML = ''; $('#chart').hidden = true; $('#stats').textContent = 'loading…'; renderFrame();
     return graph.graphData({ nodes: [], links: [] });
