@@ -13,3 +13,4 @@ data/
 docs/
 # Secrets
 .env
+.old_stuff
