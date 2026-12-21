@@ -73,10 +73,11 @@ held-out wording.
 ## Citation
 
 ```bibtex
-@misc{marchesini2026toothfairyvqa,
-  title  = {{ToothFairy-VQA}: Ontology-Driven Visual Question Answering on {3D} Maxillofacial {CBCT}},
-  author = {Marchesini, Kevin and Morelli, Nicola and Grana, Costantino and Bolelli, Federico},
-  year   = {2026}
+@article{marchesini2026toothfairy,
+  title={ToothFairy-VQA: Ontology-Driven Visual Question Answering on 3D Maxillofacial CBCT},
+  author={Marchesini, Kevin and Morelli, Nicola and Grana, Costantino and Bolelli, Federico},
+  journal={arXiv preprint arXiv:2612.20110},
+  year={2026}
 }
 ```
 
